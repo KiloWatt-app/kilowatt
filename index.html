@@ -206,7 +206,18 @@
           <textarea name="texte" placeholder="ex : 150 g de poulet, riz, haricots verts, 1 yaourt"></textarea></label>
         <div class="row" style="margin-top:8px">
           <button type="button" id="btnCalc">Calculer</button>
+          <button type="button" class="ghost" id="btnScan">📷 Scanner un produit</button>
           <span class="muted">Sépare les aliments par des virgules. Les quantités non précisées sont <span class="tag">supposées</span> : corrige-les.</span>
+        </div>
+        <div id="scanBox" class="card" hidden style="margin-top:10px;padding:10px">
+          <video id="scanVideo" playsinline muted style="width:100%;max-height:260px;background:#000;border-radius:8px"></video>
+          <div class="row" style="margin-top:8px">
+            <input type="text" inputmode="numeric" id="scanCode" placeholder="ou tape le code-barres" style="flex:1;min-width:150px">
+            <button type="button" class="small" id="btnScanCode">Chercher</button>
+            <label class="btn ghost small" style="background:#fff;color:var(--acc)">Photo<input type="file" accept="image/*" capture="environment" id="scanPhoto" hidden></label>
+            <button type="button" class="ghost small" id="btnScanStop">Fermer</button>
+          </div>
+          <div id="scanRes" class="muted" style="margin-top:6px">Vise le code-barres du produit.</div>
         </div>
         <div id="lignes"></div>
         <div id="totRepas" class="alert info" hidden></div>
@@ -330,12 +341,14 @@
     </section>
     <section class="card">
       <h2>Sources</h2>
+      <p class="muted">Produits scannés : Open Food Facts (openfoodfacts.org), base collaborative sous licence ODbL. Lecture des codes-barres : bibliothèque ZXing (Apache 2.0).</p>
       <p class="muted" id="sourcesTxt">Valeurs nutritionnelles : table de composition nutritionnelle Ciqual, Anses (ciqual.anses.fr). Les poids « à l'unité » (1 œuf, 1 yaourt…) sont des estimations à corriger.</p>
     </section>
   </div>
 </main>
 
 <script src="aliments.js"></script>
+<script src="vendor/zxing.min.js" defer></script>
 <script>
 "use strict";
 const KEY = "suivi-perte-poids-v1";
@@ -349,6 +362,7 @@ const DEFAULT = {
   analyses: [],     // { id, date, nom, valeur, unite, min, max, note }
   aliasAliments: {},// requête normalisée -> code Ciqual choisi par l'utilisateur
   favoris: [],
+  produits: {},     // produits scannés (Open Food Facts), par code-barres : { nom, marque, kcal, proteines, glucides, lipides, portion } pour 100 g
   seances: [],      // { id, date, type, duree, note }
   paliers: [],      // { id, poids, recompense, atteint (date ou null) }
   modules: {},      // { nomModule: false } pour masquer un module      // repas favoris : { id, nom, moment, texte, items, kcal, proteines, manuel }
@@ -388,6 +402,7 @@ function normalize() {
   data.meta = Object.assign({}, DEFAULT.meta, data.meta);
   if (!Array.isArray(data.mesures)) data.mesures = [];
   if (!Array.isArray(data.favoris)) data.favoris = [];
+  if (!data.produits || typeof data.produits !== "object") data.produits = {};
   if (!Array.isArray(data.seances)) data.seances = [];
   if (!Array.isArray(data.paliers)) data.paliers = [];
   if (!data.modules || typeof data.modules !== "object") data.modules = {};
@@ -894,7 +909,15 @@ function calculer() {
   }).catch(() => toast("Base d'aliments indisponible (connexion nécessaire à la 1re utilisation). Saisis les kcal directement.", false));
 }
 $("#btnCalc").addEventListener("click", calculer);
-function valeursLigne(l) { const r = l.code != null && KW_ALIM.parCode(l.code); return r ? KW_ALIM.valeurs(r, l.g || 0) : null; }
+function valeursLigne(l) {
+  if (typeof l.code === "string" && l.code.startsWith("off:")) {
+    const pr = data.produits[l.code.slice(4)]; if (!pr || pr.kcal == null) return null;
+    const f = (l.g || 0) / 100, v = (x) => x == null ? null : Math.round(x * f * 10) / 10;
+    return { kcal: Math.round(pr.kcal * f), proteines: v(pr.proteines), glucides: v(pr.glucides), lipides: v(pr.lipides) };
+  }
+  const r = l.code != null && KW_ALIM.parCode(l.code); return r ? KW_ALIM.valeurs(r, l.g || 0) : null;
+}
+const nomCode = (code) => typeof code === "string" && code.startsWith("off:") ? (data.produits[code.slice(4)] || {}).nom || "produit scanné" : (KW_ALIM.parCode(code) || [])[1] || null;
 function totLignes() {
   let kcal = 0, prot = 0, manque = 0;
   for (const l of lignes) { const v = valeursLigne(l); if (!v || v.kcal == null) { manque++; continue; } kcal += v.kcal; prot += v.proteines || 0; }
@@ -904,7 +927,17 @@ function renderLignes() {
   const box = $("#lignes");
   box.innerHTML = lignes.map((l, i) => {
     const v = valeursLigne(l);
-    const opts = l.cands.map(c => { const r = KW_ALIM.parCode(c); return r ? `<option value="${c}" ${c === l.code ? "selected" : ""}>${esc(r[1])} · ${f0(r[3])} kcal/100 g</option>` : ""; }).join("");
+    if (typeof l.code === "string" && l.code.startsWith("off:")) {
+      const pr = data.produits[l.code.slice(4)] || {};
+      return `<div class="ligne" data-i="${i}">
+      <div class="src">📷 produit scanné ${l.suppose ? `<span class="tag">quantité supposée : ${esc(l.detail)}</span>` : ""}</div>
+      <label class="f">g<input type="text" inputmode="decimal" data-k="g" value="${l.g}"></label>
+      <div class="nom"><b>${esc(pr.nom || "?")}</b> <span class="muted">${esc(pr.marque || "")} · ${pr.kcal != null ? f0(pr.kcal) + " kcal/100 g" : "kcal inconnues"}</span></div>
+      <div class="val">${v ? `<b>${f0(v.kcal)}</b> kcal<br>${f1(v.proteines)} g prot.` : `<span class="tag bad">valeurs absentes</span>`}</div>
+      <div style="grid-column:1/-1;text-align:right"><button type="button" class="del" data-k="del">retirer</button></div>
+    </div>`;
+    }
+    const opts = (l.cands || []).map(c => { const r = KW_ALIM.parCode(c); return r ? `<option value="${c}" ${c === l.code ? "selected" : ""}>${esc(r[1])} · ${f0(r[3])} kcal/100 g</option>` : ""; }).join("");
     return `<div class="ligne" data-i="${i}">
       <div class="src">« ${esc(l.texte)} » ${l.suppose ? `<span class="tag" title="${esc(l.detail)}">quantité supposée : ${esc(l.detail)}</span>` : ""}</div>
       <label class="f">g<input type="text" inputmode="decimal" data-k="g" value="${l.g}"></label>
@@ -948,7 +981,7 @@ fr.addEventListener("submit", (ev) => {
     if (f.texte.value.trim()) { toast("Appuie sur « Calculer » ou saisis les kcal directement.", false); return; }
     toast("Rien à enregistrer.", false); return;
   }
-  const items = lignes.map(l => { const r = KW_ALIM.parCode(l.code), v = valeursLigne(l); return { texte: l.texte, code: l.code, nom: r ? r[1] : null, g: l.g, kcal: v ? v.kcal : null, proteines: v ? v.proteines : null, suppose: !!l.suppose }; });
+  const items = lignes.map(l => { const v = valeursLigne(l); return { texte: l.texte, code: l.code, nom: nomCode(l.code), g: l.g, kcal: v ? v.kcal : null, proteines: v ? v.proteines : null, suppose: !!l.suppose }; });
   const repas = {
     id: fr.dataset.id || uid(), moment: f.moment.value, texte: f.texte.value.trim(), items,
     kcal: kDirect != null ? Math.round(kDirect) : t.kcal,
@@ -1112,6 +1145,61 @@ $("#cfgPaliers").addEventListener("click", (ev) => {
   data.paliers = data.paliers.filter(x => x.id !== b.dataset.supprP); save("Palier supprimé");
 });
 
+// ---------- scan de code-barres (Open Food Facts) ----------
+let lecteur = null;
+function arreterScan() { try { lecteur && lecteur.reset(); } catch (e) {} lecteur = null; const v = $("#scanVideo"); if (v.srcObject) { v.srcObject.getTracks().forEach(t => t.stop()); v.srcObject = null; } }
+function nouveauLecteur() {
+  if (!window.ZXing) return null;
+  const hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E]);
+  return new ZXing.BrowserMultiFormatReader(hints, 300);
+}
+$("#btnScan").addEventListener("click", () => {
+  $("#scanBox").hidden = false; $("#scanRes").textContent = "Vise le code-barres du produit.";
+  lecteur = nouveauLecteur();
+  if (!lecteur) { $("#scanRes").textContent = "Lecteur indisponible : tape le code-barres."; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $("#scanRes").textContent = "Caméra indisponible ici : prends une photo ou tape le code."; return; }
+  lecteur.decodeFromConstraints({ video: { facingMode: "environment" } }, $("#scanVideo"), (res) => {
+    if (res) { const code = res.getText(); arreterScan(); $("#scanVideo").hidden = true; produitTrouve(code); }
+  }).catch(() => { $("#scanRes").textContent = "Caméra refusée ou absente : prends une photo ou tape le code."; });
+  $("#scanVideo").hidden = false;
+});
+$("#btnScanStop").addEventListener("click", () => { arreterScan(); $("#scanBox").hidden = true; });
+$("#btnScanCode").addEventListener("click", () => { const c = $("#scanCode").value.replace(/\D/g, ""); if (c.length < 8) { toast("Code-barres trop court.", false); return; } arreterScan(); produitTrouve(c); });
+$("#scanPhoto").addEventListener("change", async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  const l = nouveauLecteur(); if (!l) { toast("Lecteur indisponible.", false); return; }
+  const url = URL.createObjectURL(f);
+  try { const res = await l.decodeFromImageUrl(url); arreterScan(); produitTrouve(res.getText()); }
+  catch (e) { $("#scanRes").textContent = "Code-barres non lu sur la photo : rapproche-toi, bien à plat, ou tape le code."; }
+  finally { URL.revokeObjectURL(url); ev.target.value = ""; }
+});
+async function chercherProduit(code) {
+  if (data.produits[code]) return data.produits[code];
+  const champs = "product_name,product_name_fr,brands,nutriments,serving_quantity";
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${champs}`);
+  if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);
+  const j = await r.json();
+  if (!j.product) return null;
+  const n = j.product.nutriments || {}, val = (k) => n[k] == null || isNaN(+n[k]) ? null : Math.round(+n[k] * 10) / 10;
+  const pr = { nom: j.product.product_name_fr || j.product.product_name || "Produit " + code, marque: (j.product.brands || "").split(",")[0].trim(),
+    kcal: val("energy-kcal_100g"), proteines: val("proteins_100g"), glucides: val("carbohydrates_100g"), lipides: val("fat_100g"),
+    portion: j.product.serving_quantity && +j.product.serving_quantity > 0 ? Math.round(+j.product.serving_quantity) : null, source: "Open Food Facts" };
+  data.produits[code] = pr; persist();
+  return pr;
+}
+async function produitTrouve(code) {
+  $("#scanRes").textContent = "Code " + code + " : recherche…";
+  try {
+    const pr = await chercherProduit(code);
+    if (!pr) { $("#scanRes").textContent = `Produit ${code} absent d'Open Food Facts : décris-le en texte ou saisis les kcal.`; return; }
+    lignes.push({ texte: pr.nom, base: pr.nom, g: pr.portion || 100, suppose: true, detail: pr.portion ? `portion indiquée : ${pr.portion} g` : "quantité non précisée : 100 g", code: "off:" + code, cands: [] });
+    renderLignes(); brouillonRepas();
+    $("#scanRes").innerHTML = `<b>${esc(pr.nom)}</b> ajouté${pr.kcal == null ? ' <span class="tag bad">kcal absentes de la fiche</span>' : ""}. Corrige les grammes ci-dessous. <span class="muted">Données Open Food Facts (licence ODbL).</span>`;
+    $("#scanBox").hidden = false; $("#scanCode").value = "";
+  } catch (e) { $("#scanRes").textContent = "Pas de connexion à Open Food Facts : réessaie avec du réseau, ou saisis les kcal."; }
+}
+
 // ---------- favoris ----------
 function ajouterFavori(id, date, moment) {
   const f = data.favoris.find(x => x.id === id); if (!f) return;
@@ -1162,7 +1250,8 @@ $("#listeRepas").addEventListener("click", (ev) => {
     f.kcal.value = r.manuel ? r.kcal : ""; f.prot.value = r.manuel && r.proteines != null ? fc(r.proteines) : "";
     fr.dataset.id = r.id;
     KW_ALIM.charger().then(() => {
-      lignes = (r.items || []).map(i => { const c = candidats(i.texte ? KW_ALIM.analyserSegment(i.texte).base : (i.nom || "")); const cands = c.map(x => x[0]); if (i.code != null && !cands.includes(i.code)) cands.unshift(i.code);
+      lignes = (r.items || []).map(i => { if (typeof i.code === "string" && i.code.startsWith("off:")) return { texte: i.texte, base: i.nom, g: i.g, suppose: i.suppose, detail: "", code: i.code, cands: [] };
+        const c = candidats(i.texte ? KW_ALIM.analyserSegment(i.texte).base : (i.nom || "")); const cands = c.map(x => x[0]); if (i.code != null && !cands.includes(i.code)) cands.unshift(i.code);
         return { texte: i.texte, base: i.texte ? KW_ALIM.analyserSegment(i.texte).base : i.nom, g: i.g, suppose: i.suppose, detail: "", code: i.code, cands }; });
       renderLignes(); brouillonRepas();
     }).catch(() => { lignes = []; renderLignes(); });
@@ -1327,7 +1416,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.8.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
