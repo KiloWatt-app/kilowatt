@@ -59,6 +59,10 @@
   .ligne select { grid-column:1/-1; font-size:13px; }
   .repas-jour { border-top:1px solid var(--line); padding:8px 0; }
   .repas-jour:first-child { border-top:none; }
+  .mes-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .mes-grid details { font-size:12px; color:var(--mute); margin-top:2px; }
+  .mes-grid summary { cursor:pointer; color:var(--acc); }
+  .cfg-mes { display:grid; grid-template-columns:auto 1fr auto; gap:6px 10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
   nav#tabs { position:fixed; left:0; right:0; bottom:0; height:var(--nav); background:var(--ink); display:flex; z-index:5; }
   nav#tabs button { flex:1; background:none; border:none; border-radius:0; color:#cbd5e1; font-size:12px; padding:4px 2px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
   nav#tabs button b { font-size:19px; font-weight:400; line-height:1; }
@@ -111,11 +115,21 @@
       <h2>Saisie rapide</h2>
       <form class="entry" id="formEntry">
         <label class="f">Date<input type="date" name="date" required></label>
+        <label class="f">Heure<input type="time" name="heure" data-heure-auto></label>
         <label class="f">Poids (kg)<input type="text" inputmode="decimal" autocomplete="off" name="poids" placeholder="lun + jeu"></label>
         <label class="f">Pas<input type="text" inputmode="numeric" autocomplete="off" name="pas"></label>
-        <label class="f">Tour de taille (cm)<input type="text" inputmode="decimal" autocomplete="off" name="taille" placeholder="lundi"></label>
         <label class="f" style="grid-column:1/-1">Note<input type="text" name="note" maxlength="200" placeholder="ressenti, écart, sortie..."></label>
         <div><button type="submit">Enregistrer</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Mensurations</h2>
+      <form id="formMes">
+        <div class="row"><label class="f" style="width:160px">Date<input type="date" name="date" required></label>
+        <label class="f" style="width:120px">Heure<input type="time" name="heure" data-heure-auto></label></div>
+        <div class="mes-grid" id="mesInputs" style="margin-top:10px"></div>
+        <div class="row" style="margin-top:10px"><button type="submit">Enregistrer les mesures</button>
+          <span class="muted">Mètre ruban à plat, sans serrer, même moment de la journée (idéalement le matin à jeun).</span></div>
       </form>
     </section>
     <section class="card">
@@ -176,6 +190,12 @@
         <span><i style="background:var(--bad)"></i>objectif <b id="lgObj"></b> kg</span>
       </div>
     </section>
+    <section class="card">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Mensurations</h2><select id="mesCourbe" style="width:auto"></select></div>
+      <div id="chartMes" style="margin-top:8px"></div>
+      <div id="tblMes" style="margin-top:8px"></div>
+      <div id="whtr"></div>
+    </section>
     <section class="card"><h2>Bilan de la semaine</h2><div id="bilan"></div></section>
     <section class="card"><h2>Semaines</h2><div class="scroll"><table id="tblWeeks"></table></div></section>
     <section class="card"><h2>Historique</h2><div class="scroll"><table id="tblEntries"></table></div></section>
@@ -224,6 +244,15 @@
       <p class="muted">Chaque case est enregistrée dès que tu la quittes.</p>
     </section>
     <section class="card">
+      <h2>Mensurations suivies</h2>
+      <div id="cfgMes"></div>
+      <div class="row" style="margin-top:10px">
+        <input type="text" id="nouvelleMes" placeholder="Nouvelle mesure (ex : tour de poignet)" maxlength="40" style="flex:1;min-width:180px">
+        <button type="button" id="btnAjoutMes">Ajouter</button>
+      </div>
+      <p class="muted">Coche ce que tu veux suivre, renomme si besoin. Une mesure décochée garde son historique.</p>
+    </section>
+    <section class="card">
       <h2>Sauvegarde</h2>
       <p class="muted" id="lastExport"></p>
       <div class="row">
@@ -252,9 +281,20 @@ const DEFAULT = {
   entrees: [],      // { date, poids, taille, pas, note, repas: [ ... ] } (+ champs d'autres modules, conservés)
   analyses: [],     // { id, date, nom, valeur, unite, min, max, note }
   aliasAliments: {},// requête normalisée -> code Ciqual choisi par l'utilisateur
+  mesures: [],      // mensurations suivies : { id, nom, actif, perso } (valeurs dans entrees[].mesures, sauf tour de taille = entrees[].taille)
   meta: { lastExport: null }
 };
 
+// mensurations proposées ; "aide" = où placer le mètre ruban
+const MESURES_BASE = [
+  { id: "taille", nom: "Tour de taille", actif: true, aide: "À mi-distance entre la dernière côte et le haut de l'os de la hanche, en fin d'expiration normale." },
+  { id: "poitrine", nom: "Tour de poitrine", actif: true, aide: "Debout, bras le long du corps, à hauteur des mamelons, en fin d'expiration normale." },
+  { id: "cuisse", nom: "Tour de cuisse", actif: true, aide: "Debout, à mi-hauteur entre le pli de l'aine et le haut du genou. Toujours la même jambe." },
+  { id: "hanches", nom: "Tour de hanches", actif: false, aide: "Pieds joints, au point le plus large des fesses." },
+  { id: "bras", nom: "Tour de bras", actif: false, aide: "Bras détendu le long du corps, à mi-distance entre l'épaule et le coude. Toujours le même bras." },
+  { id: "cou", nom: "Tour de cou", actif: false, aide: "Juste sous la pomme d'Adam, tête droite." },
+  { id: "mollet", nom: "Tour de mollet", actif: false, aide: "Debout, au point le plus large du mollet. Toujours la même jambe." }
+];
 // ---------- accès aux données (un seul endroit : facilite synchro / appli native) ----------
 let data = load();
 normalize();
@@ -275,6 +315,8 @@ function normalize() {
   if (!Array.isArray(data.analyses)) data.analyses = [];
   if (!data.aliasAliments || typeof data.aliasAliments !== "object") data.aliasAliments = {};
   data.meta = Object.assign({}, DEFAULT.meta, data.meta);
+  if (!Array.isArray(data.mesures)) data.mesures = [];
+  for (const m of MESURES_BASE) if (!data.mesures.some(x => x.id === m.id)) data.mesures.push({ id: m.id, nom: m.nom, actif: m.actif, perso: false });
   data.version = Math.max(data.version || 1, DEFAULT.version);
 }
 function toast(msg, ok = true) {
@@ -480,6 +522,12 @@ function render() {
   const dow = new Date().getDay();
   if ((dow === 1 || dow === 4) && !(eT && eT.poids != null))
     al.push(["info", "Jour de pesée (lundi/jeudi) : à jeun, après passage aux toilettes, même balance."]);
+  const actives = data.mesures.filter(m => m.actif);
+  if (actives.length) {
+    const derniere = all.filter(e => actives.some(m => mesureVal(e, m.id) != null)).pop();
+    const jours = derniere ? Math.floor((d2t(todayIso) - d2t(derniere.date)) / DAY) : null;
+    if (jours == null || jours >= 14) al.push(["info", derniere ? `Mensurations : dernière prise il y a ${jours} jours, refais-les (bloc Mensurations ci-dessous).` : "Prends tes mensurations de départ (bloc Mensurations ci-dessous), puis toutes les 2 semaines."]);
+  }
   const le = data.meta.lastExport;
   const premier = all[0]?.date;
   if (le ? Date.now() - new Date(le).getTime() > 7 * DAY : premier && d2t(todayIso) - d2t(premier) >= 3 * DAY && all.length >= 3)
@@ -503,10 +551,11 @@ function render() {
     }).join("");
 
   $("#tblEntries").innerHTML = `<tr><th>Date</th><th class="n">Poids</th><th class="n">Taille</th><th class="n">Pas</th><th class="n">kcal</th><th>Note</th><th></th></tr>` +
-    all.slice().reverse().map(e => `<tr><td>${fmtD(e.date)}</td><td class="n">${f1(e.poids)}</td><td class="n">${f1(e.taille)}</td><td class="n">${f0(e.pas)}</td><td class="n">${f0(totalJour(e)?.kcal)}</td><td>${esc(e.note)}</td><td><button class="del" data-date="${esc(e.date)}" title="Supprimer la journée">✕</button></td></tr>`).join("");
+    all.slice().reverse().map(e => `<tr><td>${fmtD(e.date)}</td><td class="n">${f1(e.poids)}${e.poids != null && e.heurePoids ? `<br><span class="muted">${esc(e.heurePoids)}</span>` : ""}</td><td class="n">${f1(e.taille)}${e.taille != null && e.heureMesures ? `<br><span class="muted">${esc(e.heureMesures)}</span>` : ""}</td><td class="n">${f0(e.pas)}</td><td class="n">${f0(totalJour(e)?.kcal)}</td><td>${esc(e.note)}</td><td><button class="del" data-date="${esc(e.date)}" title="Supprimer la journée">✕</button></td></tr>`).join("");
 
   renderRepasJour();
   renderAnalyses();
+  renderMensurations();
   $("#lastExport").textContent = le ? "Dernière sauvegarde : " + new Date(le).toLocaleString("fr-FR") : "Aucune sauvegarde pour l'instant.";
 }
 
@@ -532,7 +581,7 @@ function drawChart(W, roll) {
     s += `<text x="${X(t)}" y="${h - 8}" text-anchor="middle">S${i + 1}</text>`;
   s += `<polygon points="${X(t0)},${Y(p.poidsDepart)} ${X(t1)},${Y(band(t1, +p.rythmeMin || 0.5))} ${X(t1)},${Y(band(t1, +p.rythmeMax || 1))}" fill="#16a34a22" stroke="#16a34a" stroke-width="1"/>`;
   if (p.objectif >= yMin) s += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(p.objectif)}" y2="${Y(p.objectif)}" stroke="#dc2626" stroke-dasharray="5 4"/>`;
-  s += W.map(x => `<circle cx="${X(d2t(x.date))}" cy="${Y(x.poids)}" r="3" fill="#94a3b8"><title>${fmtD(x.date)} : ${f1(x.poids, " kg")}</title></circle>`).join("");
+  s += W.map(x => `<circle cx="${X(d2t(x.date))}" cy="${Y(x.poids)}" r="3" fill="#94a3b8"><title>${fmtD(x.date)}${x.heurePoids ? " " + x.heurePoids : ""} : ${f1(x.poids, " kg")}</title></circle>`).join("");
   if (roll.length > 1) s += `<polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${roll.map(r => X(d2t(r.date)) + "," + Y(r.v)).join(" ")}"/>`;
   el.innerHTML = s + "</svg>";
 }
@@ -545,7 +594,7 @@ function showTab(t, memo = true) {
   document.querySelectorAll(".tab").forEach(el => el.hidden = el.dataset.tab !== t);
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.go === t));
   if (memo) sessionStorage.setItem("kw-tab", t);
-  if (t === "courbes" && profilOk()) redrawChart();
+  if (t === "courbes" && profilOk()) { redrawChart(); drawMes(); }
   if (t === "repas") KW_ALIM.charger().then(majSource).catch(() => {});
 }
 document.addEventListener("click", (ev) => {
@@ -554,6 +603,16 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-export]")) $("#btnExport").click();
 });
 
+// ---------- heure automatique (modifiable à la main pour une saisie après coup) ----------
+const heureNow = () => new Date().toTimeString().slice(0, 5);
+function majHeures(force = false) {
+  document.querySelectorAll("[data-heure-auto]").forEach(i => { if (force || !i.dataset.modif) { i.value = heureNow(); delete i.dataset.modif; } });
+}
+document.addEventListener("input", (ev) => { if (ev.target.matches("[data-heure-auto]")) ev.target.dataset.modif = "1"; });
+setInterval(() => majHeures(), 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) majHeures(); });
+const heureSaisie = (i) => (i.dataset.modif && i.value) ? i.value : heureNow();
+
 // ---------- saisie rapide ----------
 const fe = $("#formEntry");
 fe.elements.date.value = iso();
@@ -561,27 +620,138 @@ fe.elements.date.value = iso();
 const DRAFT = "kw-brouillon-saisie";
 try { const dr = JSON.parse(localStorage.getItem(DRAFT) || "null"); if (dr) for (const k in dr) if (fe.elements[k] && dr[k]) fe.elements[k].value = dr[k]; } catch (e) {}
 fe.addEventListener("input", () => {
-  const dr = {}; for (const k of ["date", "poids", "taille", "pas", "note"]) dr[k] = fe.elements[k].value;
+  const dr = {}; for (const k of ["date", "poids", "pas", "note"]) dr[k] = fe.elements[k].value;
   try { localStorage.setItem(DRAFT, JSON.stringify(dr)); } catch (e) {}
 });
 fe.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const f = fe.elements;
-  const v = { poids: num(f.poids.value), taille: num(f.taille.value), pas: num(f.pas.value), note: f.note.value.trim() };
+  const v = { poids: num(f.poids.value), pas: num(f.pas.value), note: f.note.value.trim() };
   if (!f.date.value) { toast("Date manquante.", false); return; }
-  for (const k of ["poids", "taille", "pas"]) if (f[k].value.trim() && v[k] == null) { toast(`Valeur non comprise pour « ${k} » : ${f[k].value}`, false); return; }
-  if (v.poids == null && v.taille == null && v.pas == null && !v.note) { toast("Rien à enregistrer : remplis au moins une case.", false); return; }
+  for (const k of ["poids", "pas"]) if (f[k].value.trim() && v[k] == null) { toast(`Valeur non comprise pour « ${k} » : ${f[k].value}`, false); return; }
+  if (v.poids == null && v.pas == null && !v.note) { toast("Rien à enregistrer : remplis au moins une case.", false); return; }
   const e = entree(f.date.value);
-  for (const k of ["poids", "taille", "pas"]) if (v[k] != null) e[k] = v[k];
+  for (const k of ["poids", "pas"]) if (v[k] != null) e[k] = v[k];
+  if (v.poids != null) e.heurePoids = heureSaisie(f.heure);
   if (v.note) e.note = v.note;
-  for (const k of ["poids", "taille", "pas", "note"]) f[k].value = "";
-  localStorage.removeItem(DRAFT);
+  for (const k of ["poids", "pas", "note"]) f[k].value = "";
+  localStorage.removeItem(DRAFT); majHeures(true);
   save("Saisie du " + fmtD(f.date.value) + " enregistrée ✓");
 });
 $("#tblEntries").addEventListener("click", (ev) => {
   const b = ev.target.closest("button.del"); if (!b) return;
   if (!confirm("Supprimer toute la journée du " + fmtD(b.dataset.date) + " (poids, pas, repas) ?")) return;
   data.entrees = data.entrees.filter(e => e.date !== b.dataset.date); save("Journée supprimée");
+});
+
+// ---------- mensurations ----------
+const mesureVal = (e, id) => id === "taille" ? (e.taille ?? null) : (e.mesures && e.mesures[id] != null ? e.mesures[id] : null);
+const aideMes = (id) => (MESURES_BASE.find(m => m.id === id) || {}).aide || "Même endroit à chaque fois, repère-le (grain de beauté, distance depuis un os).";
+const fmz = $("#formMes");
+fmz.elements.date.value = iso();
+const DRAFT_M = "kw-brouillon-mesures";
+// le formulaire n'est reconstruit qu'au chargement et quand la liste des mesures change (jamais par render)
+function buildMesForm() {
+  let dr = {}; try { dr = JSON.parse(localStorage.getItem(DRAFT_M) || "{}"); } catch (e) {}
+  const cur = {}; fmz.querySelectorAll("[data-mes]").forEach(i => cur[i.dataset.mes] = i.value);
+  const act = data.mesures.filter(m => m.actif);
+  $("#mesInputs").innerHTML = act.length ? act.map(m => `<div><label class="f">${esc(m.nom)} (cm)<input type="text" inputmode="decimal" autocomplete="off" data-mes="${esc(m.id)}" value="${esc(cur[m.id] ?? dr[m.id] ?? "")}"></label>
+      <details><summary>où mesurer ?</summary>${esc(aideMes(m.id))}</details></div>`).join("")
+    : `<p class="muted">Aucune mesure suivie : active-les dans Profil.</p>`;
+}
+fmz.addEventListener("input", () => {
+  const dr = {}; fmz.querySelectorAll("[data-mes]").forEach(i => { if (i.value) dr[i.dataset.mes] = i.value; });
+  try { localStorage.setItem(DRAFT_M, JSON.stringify(dr)); } catch (e) {}
+});
+fmz.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const date = fmz.elements.date.value; if (!date) { toast("Date manquante.", false); return; }
+  const vals = {};
+  for (const i of fmz.querySelectorAll("[data-mes]")) {
+    if (!i.value.trim()) continue;
+    const v = num(i.value);
+    if (v == null || v <= 0 || v > 300) { toast("Valeur non comprise : " + i.value, false); return; }
+    vals[i.dataset.mes] = v;
+  }
+  if (!Object.keys(vals).length) { toast("Remplis au moins une mesure.", false); return; }
+  const e = entree(date);
+  for (const [id, v] of Object.entries(vals)) { if (id === "taille") e.taille = v; else { e.mesures = e.mesures || {}; e.mesures[id] = v; } }
+  e.heureMesures = heureSaisie(fmz.elements.heure);
+  fmz.querySelectorAll("[data-mes]").forEach(i => i.value = "");
+  localStorage.removeItem(DRAFT_M); majHeures(true);
+  save(`${Object.keys(vals).length} mesure(s) du ${fmtD(date)} enregistrée(s) ✓`);
+});
+function serieMes(id) { return sorted().filter(e => mesureVal(e, id) != null).map(e => ({ date: e.date, v: mesureVal(e, id), h: e.heureMesures || null })); }
+function renderMensurations() {
+  const suivies = data.mesures.filter(m => m.actif || serieMes(m.id).length);
+  const sel = $("#mesCourbe"), garde = sel.value;
+  sel.innerHTML = suivies.map(m => `<option value="${esc(m.id)}">${esc(m.nom)}</option>`).join("");
+  if (garde && suivies.some(m => m.id === garde)) sel.value = garde;
+  const lignes = suivies.map(m => {
+    const sr = serieMes(m.id); if (!sr.length) return `<tr><td>${esc(m.nom)}</td><td class="n" colspan="3"><span class="muted">pas encore mesuré</span></td></tr>`;
+    const a = sr[0], b = sr[sr.length - 1], d = b.v - a.v;
+    return `<tr><td>${esc(m.nom)}</td><td class="n">${f1(a.v)}<br><span class="muted">${fmtDC(a.date)}${a.h ? " " + esc(a.h) : ""}</span></td><td class="n">${f1(b.v)}<br><span class="muted">${fmtDC(b.date)}${b.h ? " " + esc(b.h) : ""}</span></td><td class="n" style="color:${d < 0 ? "var(--ok)" : d > 0 ? "var(--bad)" : "inherit"}"><b>${d > 0 ? "+" : ""}${f1(d)}</b> cm</td></tr>`;
+  });
+  $("#tblMes").innerHTML = suivies.length ? `<table><tr><th>Mesure</th><th class="n">Départ</th><th class="n">Dernière</th><th class="n">Écart</th></tr>${lignes.join("")}</table>` : `<p class="muted">Aucune mesure suivie.</p>`;
+  // rapport tour de taille / taille (repère NICE NG246, 2023)
+  const tt = serieMes("taille"), H = +data.profil.tailleCm;
+  if (tt.length && H) {
+    const r = tt[tt.length - 1].v / H, r0 = tt[0].v / H;
+    const [c, t] = r < 0.5 ? ["ok", "zone saine"] : r < 0.6 ? ["warn", "risque accru"] : ["warn", "risque élevé"];
+    const cible = Math.floor(H * 0.5);
+    $("#whtr").innerHTML = `<div class="alert ${c}">Rapport tour de taille / taille : <b>${r.toFixed(2).replace(".", ",")}</b> (${t})${tt.length > 1 ? `, départ ${r0.toFixed(2).replace(".", ",")}` : ""}. Repère : tour de taille inférieur à la moitié de ta taille, soit moins de <b>${cible} cm</b> pour toi.<br><span class="muted" style="font-size:12px">Repère NICE (autorité de santé britannique, recommandation NG246) : moins de 0,5 = sain, 0,5 à 0,59 = risque accru, 0,6 et plus = risque élevé. Indicatif, ne remplace pas un avis médical.</span></div>`;
+  } else $("#whtr").innerHTML = "";
+  if (currentTab === "courbes") drawMes();
+}
+function drawMes() {
+  const el = $("#chartMes"), id = $("#mesCourbe").value;
+  if (!el.clientWidth || !id) { el.innerHTML = ""; return; }
+  const sr = serieMes(id);
+  if (sr.length < 2) { el.innerHTML = `<p class="muted">Il faut au moins 2 mesures pour tracer la courbe.</p>`; return; }
+  const w = el.clientWidth, h = 180, m = { l: 38, r: 10, t: 10, b: 24 };
+  const t0 = d2t(sr[0].date), t1 = Math.max(d2t(sr[sr.length - 1].date), t0 + 7 * DAY);
+  const vs = sr.map(x => x.v), yMin = Math.floor(Math.min(...vs) - 1), yMax = Math.ceil(Math.max(...vs) + 1);
+  const X = t => m.l + (t - t0) / (t1 - t0) * (w - m.l - m.r), Y = v => m.t + (yMax - v) / (yMax - yMin) * (h - m.t - m.b);
+  let s = `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="Courbe de mensuration">`;
+  const st = Math.max(1, Math.round((yMax - yMin) / 4));
+  for (let v = yMin; v <= yMax; v += st) s += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e4e7ec"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  s += `<text x="${m.l}" y="${h - 6}">${fmtDC(sr[0].date)}</text><text x="${w - m.r}" y="${h - 6}" text-anchor="end">${fmtDC(sr[sr.length - 1].date)}</text>`;
+  if (id === "taille" && +data.profil.tailleCm) { const c = data.profil.tailleCm / 2; if (c >= yMin && c <= yMax) s += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(c)}" y2="${Y(c)}" stroke="#16a34a" stroke-dasharray="5 4"/>`; }
+  s += `<polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${sr.map(x => X(d2t(x.date)) + "," + Y(x.v)).join(" ")}"/>`;
+  s += sr.map(x => `<circle cx="${X(d2t(x.date))}" cy="${Y(x.v)}" r="3.5" fill="#2563eb"><title>${fmtD(x.date)} : ${f1(x.v, " cm")}</title></circle>`).join("");
+  el.innerHTML = s + "</svg>";
+}
+$("#mesCourbe").addEventListener("change", drawMes);
+function renderCfgMes() {
+  $("#cfgMes").innerHTML = data.mesures.map(m => `<div class="cfg-mes" data-id="${esc(m.id)}">
+      <input type="checkbox" data-k="actif" ${m.actif ? "checked" : ""} style="width:auto" aria-label="suivre">
+      <input type="text" data-k="nom" value="${esc(m.nom)}" maxlength="40">
+      ${m.perso ? `<button type="button" class="del" data-k="suppr" title="Supprimer">✕</button>` : "<span></span>"}
+    </div>`).join("");
+}
+$("#cfgMes").addEventListener("change", (ev) => {
+  const row = ev.target.closest(".cfg-mes"); if (!row) return;
+  const m = data.mesures.find(x => x.id === row.dataset.id); if (!m) return;
+  if (ev.target.dataset.k === "actif") m.actif = ev.target.checked;
+  if (ev.target.dataset.k === "nom") { const n = ev.target.value.trim(); if (!n) { ev.target.value = m.nom; return; } m.nom = n; }
+  if (persist()) { buildMesForm(); render(); toast("Enregistré ✓"); }
+});
+$("#cfgMes").addEventListener("click", (ev) => {
+  const b = ev.target.closest('[data-k="suppr"]'); if (!b) return;
+  const id = b.closest(".cfg-mes").dataset.id, m = data.mesures.find(x => x.id === id);
+  const n = serieMes(id).length;
+  if (!confirm(`Supprimer « ${m.nom} »${n ? ` et ses ${n} valeur(s)` : ""} ?`)) return;
+  data.mesures = data.mesures.filter(x => x.id !== id);
+  for (const e of data.entrees) if (e.mesures) delete e.mesures[id];
+  if (persist()) { renderCfgMes(); buildMesForm(); render(); toast("Mesure supprimée"); }
+});
+$("#btnAjoutMes").addEventListener("click", () => {
+  const n = $("#nouvelleMes").value.trim();
+  if (!n) { toast("Donne un nom à la mesure.", false); return; }
+  if (data.mesures.some(m => m.nom.toLowerCase() === n.toLowerCase())) { toast("Cette mesure existe déjà.", false); return; }
+  data.mesures.push({ id: "perso-" + uid(), nom: n, actif: true, perso: true });
+  $("#nouvelleMes").value = "";
+  if (persist()) { renderCfgMes(); buildMesForm(); render(); toast(n + " ajoutée ✓"); }
 });
 
 // ---------- repas ----------
@@ -832,7 +1002,7 @@ $("#fileImport").addEventListener("change", async (ev) => {
   try {
     const d = JSON.parse(await file.text());
     if (!d.profil || !Array.isArray(d.entrees)) throw new Error("format");
-    data = d; normalize(); save(null);
+    data = d; normalize(); renderCfgMes(); buildMesForm(); save(null);
     toast(`Import réussi : ${d.entrees.length} journées.`);
   } catch (e) {
     toast("Fichier non reconnu, rien n'a été importé.", false);
@@ -841,7 +1011,10 @@ $("#fileImport").addEventListener("change", async (ev) => {
 });
 
 // le clavier Android déclenche "resize" : on ne redessine que la courbe, jamais les formulaires
-let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(() => { if (profilOk() && currentTab === "courbes") redrawChart(); }, 200); });
+let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(() => { if (profilOk() && currentTab === "courbes") { redrawChart(); drawMes(); } }, 200); });
+buildMesForm();
+renderCfgMes();
+majHeures(true);
 render();
 fillProfile();
 if (profilOk()) showTab(currentTab);
@@ -884,7 +1057,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.6.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
