@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="confidentialite_titre">KiloWatt et tes pas</string>
+    <string name="confidentialite_texte">KiloWatt lit uniquement ton nombre de pas, pour l\'afficher et le comparer à ton objectif du jour.\n\nTes pas restent dans l\'appli, sur ce téléphone. Ils ne sont ni envoyés sur internet, ni partagés, ni vendus. KiloWatt n\'écrit rien dans Santé Connect.\n\nTu peux retirer cet accès à tout moment : Paramètres du téléphone, Santé Connect, Autorisations des applis, KiloWatt.</string>
+    <string name="hors_ligne">Le premier lancement a besoin d\'internet. Ensuite, KiloWatt marche hors ligne.</string>
+    <string name="reessayer">Réessayer</string>
+</resources>
