@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KiloWatt</title>
+<meta name="theme-color" content="#1d2330">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KiloWatt">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --mute:#667085; --line:#e4e7ec;
+          --acc:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:15px/1.45 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:14px 20px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+  header h1 { font-size:18px; margin:0; }
+  header .tools button, header .tools label { background:#fff2; color:#fff; border:1px solid #fff4; }
+  main { max-width:1000px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .kpi .v { font-size:22px; font-weight:650; }
+  .kpi .l { font-size:12px; color:var(--mute); }
+  form.entry { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; align-items:end; }
+  label.f { display:flex; flex-direction:column; font-size:12px; color:var(--mute); gap:4px; }
+  input, textarea { font:inherit; padding:8px; border:1px solid var(--line); border-radius:6px; width:100%; }
+  button, .btn { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--acc); background:var(--acc); color:#fff; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--acc); }
+  button.del { background:none; border:none; color:var(--bad); padding:2px 6px; }
+  .alert { padding:10px 12px; border-radius:8px; margin-top:12px; font-size:14px; }
+  .alert.ok { background:#dcfce7; color:#14532d; } .alert.warn { background:#fef3c7; color:#78350f; } .alert.info { background:#dbeafe; color:#1e3a8a; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:600; font-size:12px; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  svg text { font:11px system-ui, sans-serif; fill:var(--mute); }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--mute); margin-top:6px; }
+  .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:5px; }
+  .scroll { max-height:360px; overflow:auto; }
+  .muted { color:var(--mute); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="appName">KiloWatt</span> <small id="appVersion" style="font-weight:400;opacity:.6;font-size:12px"></small></h1>
+  <div class="tools">
+    <button id="btnExport" type="button">Exporter (.json)</button>
+    <label class="btn" style="display:inline-block">Importer<input id="fileImport" type="file" accept=".json,application/json" hidden></label>
+  </div>
+</header>
+
+<div id="updateBar" class="alert info" hidden style="margin:12px auto;max-width:1000px;display:flex;gap:12px;align-items:center;justify-content:space-between">
+  <span>Nouvelle version disponible. Tes saisies sont conservées.</span>
+  <button id="btnUpdate" type="button">Mettre à jour</button>
+</div>
+<main>
+  <section class="card" id="setup" hidden>
+    <h2>Bienvenue</h2>
+    <p>Première ouverture sur cet appareil : renseigne ton profil en bas de page (taille, date et poids de départ, objectif), ou importe un fichier <code>.json</code> exporté depuis un autre appareil avec le bouton « Importer ».</p>
+    <p class="muted">Tes données restent sur cet appareil, rien n'est envoyé sur internet.</p>
+  </section>
+
+  <section class="card needs-profile">
+    <h2>Tableau de bord</h2>
+    <div class="kpis" id="kpis"></div>
+    <div id="alerts"></div>
+  </section>
+
+  <section class="card needs-profile">
+    <h2>Saisie du jour</h2>
+    <form class="entry" id="formEntry">
+      <label class="f">Date<input type="date" name="date" required></label>
+      <label class="f">Poids (kg)<input type="number" name="poids" step="0.1" min="40" max="250" placeholder="lun + jeu"></label>
+      <label class="f">Tour de taille (cm)<input type="number" name="taille" step="0.5" min="50" max="200" placeholder="lundi"></label>
+      <label class="f">Pas<input type="number" name="pas" step="1" min="0" max="100000"></label>
+      <label class="f" style="grid-column:1/-1">Note<input type="text" name="note" maxlength="200" placeholder="ressenti, écart, sortie..."></label>
+      <div><button type="submit">Enregistrer</button></div>
+    </form>
+    <p class="muted">Une ligne par date : ressaisir une date existante complète ou remplace ses valeurs.</p>
+  </section>
+
+  <section class="card needs-profile">
+    <h2>Courbe de poids</h2>
+    <div id="chart"></div>
+    <div class="legend">
+      <span><i style="background:#94a3b8"></i>pesées</span>
+      <span><i style="background:var(--acc)"></i>moyenne 7 jours</span>
+      <span><i style="background:var(--ok)"></i>couloir cible <b id="lgRythme"></b> kg/sem</span>
+      <span><i style="background:var(--bad)"></i>objectif <b id="lgObj"></b> kg</span>
+    </div>
+  </section>
+
+  <section class="card needs-profile">
+    <h2>Semaines</h2>
+    <div class="scroll"><table id="tblWeeks"></table></div>
+  </section>
+
+  <section class="card needs-profile">
+    <h2>Historique</h2>
+    <div class="scroll"><table id="tblEntries"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Profil</h2>
+    <form class="entry" id="formProfile">
+      <label class="f">Taille (cm)<input type="number" name="tailleCm" step="1"></label>
+      <label class="f">Date de départ<input type="date" name="debut"></label>
+      <label class="f">Poids de départ (kg)<input type="number" name="poidsDepart" step="0.1"></label>
+      <label class="f">Objectif (kg)<input type="number" name="objectif" step="0.1"></label>
+      <label class="f">Pas de base (sem. 1)<input type="number" name="pasBase" step="100" placeholder="calculé si vide"></label>
+      <label class="f">Rythme cible min (kg/sem)<input type="number" name="rythmeMin" step="0.1" min="0" max="2"></label>
+      <label class="f">Rythme cible max (kg/sem)<input type="number" name="rythmeMax" step="0.1" min="0" max="2"></label>
+      <label class="f">Pas/jour visés<input type="number" name="pasCible" step="500" min="0"></label>
+      <label class="f">Palier à signaler (kg)<input type="number" name="palier" step="0.5" placeholder="facultatif"></label>
+      <div><button type="submit">Enregistrer le profil</button></div>
+    </form>
+  </section>
+</main>
+
+<script>
+"use strict";
+const KEY = "suivi-perte-poids-v1";
+const DAY = 86400000;
+const DEFAULT = {
+  version: 1,
+  profil: { tailleCm: null, debut: null, poidsDepart: null, objectif: null, pasBase: null,
+            rythmeMin: 0.5, rythmeMax: 1.0, pasCible: 10000, palier: null },
+  entrees: []
+};
+
+let data = load();
+normalize();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { console.warn(e); }
+  return JSON.parse(JSON.stringify(DEFAULT));
+}
+const PROFIL_KEYS = ["tailleCm", "debut", "poidsDepart", "objectif", "pasBase", "rythmeMin", "rythmeMax", "pasCible", "palier"];
+const profilOk = () => { const p = data.profil; return !!(p.tailleCm && p.debut && p.poidsDepart && p.objectif); };
+// complète un profil ancien/importé avec les réglages par défaut manquants
+function normalize() { data.profil = Object.assign({}, DEFAULT.profil, data.profil); }
+function save() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
+
+const $ = (s) => document.querySelector(s);
+const num = (v) => (v === "" || v === null || v === undefined || isNaN(+v)) ? null : +v;
+const d2t = (s) => new Date(s + "T12:00:00").getTime();
+const fmtD = (s) => new Date(s + "T12:00:00").toLocaleDateString("fr-FR", { weekday:"short", day:"2-digit", month:"2-digit", year:"2-digit" });
+const f1 = (v, u = "") => v === null || v === undefined ? "–" : v.toFixed(1).replace(".", ",") + u;
+const f0 = (v) => v === null || v === undefined ? "–" : Math.round(v).toLocaleString("fr-FR");
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+const sorted = () => [...data.entrees].sort((a, b) => a.date.localeCompare(b.date));
+const weekNo = (date) => Math.floor((d2t(date) - d2t(data.profil.debut)) / (7 * DAY)) + 1;
+const avg = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+
+// moyenne mobile 7 jours (fenêtre glissante sur dates) d'une série de pesées
+function rolling(weights) {
+  return weights.map((p) => {
+    const t = d2t(p.date);
+    const win = weights.filter(q => d2t(q.date) <= t && d2t(q.date) > t - 7 * DAY);
+    return { date: p.date, v: avg(win.map(q => q.poids)) };
+  });
+}
+
+function weeks() {
+  const map = new Map();
+  for (const e of sorted()) {
+    const w = weekNo(e.date);
+    if (w < 1) continue;
+    if (!map.has(w)) map.set(w, { w, poids: [], taille: [], pas: [] });
+    const r = map.get(w);
+    if (e.poids != null) r.poids.push(e.poids);
+    if (e.taille != null) r.taille.push(e.taille);
+    if (e.pas != null) r.pas.push(e.pas);
+  }
+  const out = [...map.values()].sort((a, b) => a.w - b.w).map(r => ({
+    w: r.w, poids: avg(r.poids), taille: r.taille.length ? r.taille[r.taille.length - 1] : null,
+    pas: avg(r.pas), nPas: r.pas.length
+  }));
+  for (let i = 0; i < out.length; i++) {
+    const prev = out.slice(0, i).reverse().find(x => x.poids != null);
+    out[i].delta = out[i].poids != null && prev ? out[i].poids - prev.poids : null;
+  }
+  return out;
+}
+
+function pasBase() {
+  if (num(data.profil.pasBase) != null) return +data.profil.pasBase;
+  const w1 = weeks().find(w => w.w === 1);
+  return w1 && w1.nPas >= 3 ? w1.pas : null;
+}
+// progression : base B+1500 en S2, puis montée linéaire jusqu'aux pas visés en S10
+function pasCible(w) {
+  const B = pasBase();
+  if (B == null || w < 2) return null;
+  const start = B + 1500, end = Math.max(+data.profil.pasCible || 10000, start);
+  if (w >= 10) return end;
+  return Math.round((start + (end - start) * (w - 2) / 8) / 100) * 100;
+}
+
+function render() {
+  const p = data.profil;
+  const ok = profilOk();
+  $("#setup").hidden = ok;
+  document.querySelectorAll(".needs-profile").forEach(el => el.hidden = !ok);
+  const fp0 = $("#formProfile");
+  for (const k of PROFIL_KEYS) if (document.activeElement !== fp0.elements[k]) fp0.elements[k].value = p[k] ?? "";
+  if (!ok) return;
+  const rMin = +p.rythmeMin || 0.5, rMax = +p.rythmeMax || 1.0, f1c = (v) => String(v).replace(".", ",");
+  $("#lgRythme").textContent = f1c(rMin) + " à " + f1c(rMax);
+  $("#lgObj").textContent = f1c(p.objectif);
+  const all = sorted();
+  const W = all.filter(e => e.poids != null);
+  const last = W[W.length - 1];
+  const roll = rolling(W);
+  const lastAvg = roll.length ? roll[roll.length - 1].v : null;
+  const perdu = last ? p.poidsDepart - last.poids : null;
+  const imc = last ? last.poids / Math.pow(p.tailleCm / 100, 2) : null;
+  const reste = lastAvg != null ? lastAvg - p.objectif : null;
+  const wk = weeks();
+  const cur = weekNo(new Date().toISOString().slice(0, 10));
+  const lastTaille = [...all].reverse().find(e => e.taille != null);
+  const firstTaille = all.find(e => e.taille != null);
+
+  // rythme : pente moyenne 7 j sur les 21 derniers jours
+  let rythme = null;
+  if (roll.length >= 2) {
+    const tEnd = d2t(roll[roll.length - 1].date);
+    const ref = roll.filter(r => d2t(r.date) <= tEnd - 14 * DAY).pop();
+    if (ref) rythme = (ref.v - roll[roll.length - 1].v) / ((tEnd - d2t(ref.date)) / (7 * DAY));
+  }
+  const eta = rythme && rythme > 0 && reste > 0 ? new Date(Date.now() + reste / rythme * 7 * DAY) : null;
+
+  $("#kpis").innerHTML = [
+    ["Semaine", cur >= 1 ? "S" + cur : "–", "depuis le " + fmtD(p.debut)],
+    ["Dernière pesée", f1(last?.poids, " kg"), last ? fmtD(last.date) : ""],
+    ["Moyenne 7 j", f1(lastAvg, " kg"), "référence pour juger"],
+    ["Perdu", f1(perdu, " kg"), "depuis " + f1(p.poidsDepart, " kg")],
+    ["Reste", f1(reste, " kg"), "jusqu'à " + f1(p.objectif, " kg")],
+    ["Rythme", rythme == null ? "–" : f1(rythme, " kg/sem"), "pente moy. 7 j, cible " + f1c(rMin) + "-" + f1c(rMax)],
+    ["IMC", f1(imc), "taille " + p.tailleCm + " cm"],
+    ["Tour de taille", f1(lastTaille?.taille, " cm"), firstTaille && lastTaille && firstTaille !== lastTaille ? f1(lastTaille.taille - firstTaille.taille, " cm") + " depuis le début" : ""],
+    ["Arrivée estimée", eta ? eta.toLocaleDateString("fr-FR", { month:"short", year:"numeric" }) : "–", "au rythme actuel"]
+  ].map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="l">${esc(s)}</div></div>`).join("");
+
+  // alertes
+  const al = [];
+  const wp = wk.filter(w => w.delta != null);
+  const last3 = wp.slice(-3);
+  if (last3.length === 3 && last3.every(w => w.delta > -0.3))
+    al.push(["warn", "Plateau : 3 semaines à moins de 0,3 kg perdus par semaine. Action du plan : -150 kcal/jour OU +2 000 pas/jour (pas les deux)."]);
+  if (rythme != null && rythme > rMax + 0.3 && W.length > 6)
+    al.push(["warn", `Rythme supérieur à ${f1c(rMax + 0.3)} kg/sem sur 3 semaines : vérifie que tu manges assez, surtout en protéines.`]);
+  if (p.palier && lastAvg != null && lastAvg <= p.palier && p.poidsDepart > p.palier)
+    al.push(["info", `Palier ${f1c(p.palier)} kg atteint : moment de réajuster les apports prévus par ton plan.`]);
+  if ([4, 8, 12].includes(cur)) al.push(["info", `Semaine ${cur} : point de contrôle du plan (poids moyen, tour de taille, ressenti).`]);
+  const B = pasBase(), pc = pasCible(cur);
+  if (cur === 1) al.push(["info", "Semaine 1 : saisis tes pas chaque jour sans changer tes habitudes, c'est ta base B."]);
+  else if (pc) al.push(["ok", `Objectif pas S${cur} : ${f0(pc)}/jour (base ${f0(B)}).`]);
+  else if (cur > 1 && B == null) al.push(["info", "Pas de base inconnu : saisis au moins 3 jours de pas en S1 ou renseigne-le dans le Profil."]);
+  const today = new Date(); const dow = today.getDay();
+  const todayIso = today.toISOString().slice(0, 10);
+  if ((dow === 1 || dow === 4) && !all.some(e => e.date === todayIso && e.poids != null))
+    al.push(["info", "Jour de pesée (lundi/jeudi) : à jeun, après passage aux toilettes, même balance."]);
+  $("#alerts").innerHTML = al.map(([c, t]) => `<div class="alert ${c}">${esc(t)}</div>`).join("");
+
+  drawChart(W, roll);
+
+  $("#tblWeeks").innerHTML = `<tr><th>Sem.</th><th class="n">Poids moy.</th><th class="n">Écart</th><th class="n">Taille</th><th class="n">Pas moy.</th><th class="n">Cible pas</th></tr>` +
+    wk.slice().reverse().map(w => {
+      const col = w.delta == null ? "" : w.delta <= -rMin ? "color:var(--ok)" : w.delta <= -0.3 ? "color:var(--warn)" : "color:var(--bad)";
+      return `<tr><td>S${w.w}</td><td class="n">${f1(w.poids)}</td><td class="n" style="${col}">${w.delta == null ? "–" : (w.delta > 0 ? "+" : "") + f1(w.delta)}</td><td class="n">${f1(w.taille)}</td><td class="n">${f0(w.pas)}</td><td class="n">${f0(pasCible(w.w))}</td></tr>`;
+    }).join("");
+
+  $("#tblEntries").innerHTML = `<tr><th>Date</th><th class="n">Poids</th><th class="n">Taille</th><th class="n">Pas</th><th>Note</th><th></th></tr>` +
+    all.slice().reverse().map(e => `<tr><td>${fmtD(e.date)}</td><td class="n">${f1(e.poids)}</td><td class="n">${f1(e.taille)}</td><td class="n">${f0(e.pas)}</td><td>${esc(e.note)}</td><td><button class="del" data-date="${esc(e.date)}" title="Supprimer">✕</button></td></tr>`).join("");
+
+}
+
+function drawChart(W, roll) {
+  const el = $("#chart");
+  const p = data.profil;
+  const w = el.clientWidth || 900, h = 300, m = { l: 42, r: 12, t: 12, b: 28 };
+  const t0 = d2t(p.debut);
+  const lastT = W.length ? d2t(W[W.length - 1].date) : t0;
+  const t1 = Math.max(lastT + 14 * DAY, t0 + 12 * 7 * DAY);
+  const band = (t, rate) => p.poidsDepart - rate * (t - t0) / (7 * DAY);
+  const vals = W.map(x => x.poids).concat([p.poidsDepart, band(t1, +p.rythmeMax || 1), p.objectif]);
+  const yMin = Math.floor(Math.min(...vals) - 1), yMax = Math.ceil(Math.max(...vals) + 1);
+  const X = t => m.l + (t - t0) / (t1 - t0) * (w - m.l - m.r);
+  const Y = v => m.t + (yMax - v) / (yMax - yMin) * (h - m.t - m.b);
+  let s = `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="Courbe de poids">`;
+  const step = Math.max(1, Math.round((yMax - yMin) / 6));
+  for (let v = Math.ceil(yMin); v <= yMax; v += step)
+    s += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e4e7ec"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let t = t0, i = 0; t <= t1; t += 14 * DAY, i += 2)
+    s += `<text x="${X(t)}" y="${h - 8}" text-anchor="middle">S${i + 1}</text>`;
+  s += `<polygon points="${X(t0)},${Y(p.poidsDepart)} ${X(t1)},${Y(band(t1, +p.rythmeMin || 0.5))} ${X(t1)},${Y(band(t1, +p.rythmeMax || 1))}" fill="#16a34a22" stroke="#16a34a" stroke-width="1"/>`;
+  if (p.objectif >= yMin) s += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(p.objectif)}" y2="${Y(p.objectif)}" stroke="#dc2626" stroke-dasharray="5 4"/>`;
+  s += W.map(x => `<circle cx="${X(d2t(x.date))}" cy="${Y(x.poids)}" r="3" fill="#94a3b8"><title>${fmtD(x.date)} : ${f1(x.poids, " kg")}</title></circle>`).join("");
+  if (roll.length > 1) s += `<polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${roll.map(r => X(d2t(r.date)) + "," + Y(r.v)).join(" ")}"/>`;
+  el.innerHTML = s + "</svg>";
+}
+
+// saisie
+const fe = $("#formEntry");
+fe.elements.date.value = new Date().toISOString().slice(0, 10);
+fe.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const f = fe.elements;
+  const e = { date: f.date.value, poids: num(f.poids.value), taille: num(f.taille.value), pas: num(f.pas.value), note: f.note.value.trim() };
+  if (!e.date) return;
+  const ex = data.entrees.find(x => x.date === e.date);
+  if (ex) { for (const k of ["poids", "taille", "pas"]) if (e[k] != null) ex[k] = e[k]; if (e.note) ex.note = e.note; }
+  else data.entrees.push(e);
+  for (const k of ["poids", "taille", "pas", "note"]) f[k].value = "";
+  save();
+});
+$("#tblEntries").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button.del"); if (!b) return;
+  data.entrees = data.entrees.filter(e => e.date !== b.dataset.date); save();
+});
+$("#formProfile").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const f = ev.target.elements;
+  const np = {};
+  for (const k of PROFIL_KEYS) np[k] = k === "debut" ? (f.debut.value || null) : num(f[k].value);
+  data.profil = Object.assign({}, DEFAULT.profil, Object.fromEntries(Object.entries(np).filter(([k, v]) => v !== null || !["rythmeMin", "rythmeMax", "pasCible"].includes(k))));
+  if (!profilOk()) { alertMsg("warn", "Profil incomplet : taille, date de départ, poids de départ et objectif sont obligatoires."); return; }
+  // première pesée = poids de départ
+  if (!data.entrees.some(e => e.date === data.profil.debut))
+    data.entrees.push({ date: data.profil.debut, poids: data.profil.poidsDepart, taille: null, pas: null, note: "Départ" });
+  save();
+});
+
+function alertMsg(c, t) {
+  const box = profilOk() ? $("#alerts") : $("#setup");
+  box.insertAdjacentHTML("beforeend", `<div class="alert ${c}">${esc(t)}</div>`);
+}
+// export / import
+$("#btnExport").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "suivi-poids-" + new Date().toISOString().slice(0, 10) + ".json";
+  a.click(); URL.revokeObjectURL(a.href);
+});
+$("#fileImport").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0]; if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!d.profil || !Array.isArray(d.entrees)) throw new Error("format");
+    data = d; normalize(); save();
+    alertMsg("ok", `Import réussi : ${d.entrees.length} saisies.`);
+  } catch (e) {
+    alertMsg("warn", "Fichier non reconnu, rien n'a été importé.");
+  }
+  ev.target.value = "";
+});
+window.addEventListener("resize", () => render());
+render();
+
+// --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
+// NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
+const APP_NAME = "KiloWatt";
+const APP_VERSION = "1.2.0";
+document.title = APP_NAME;
+$("#appName").textContent = APP_NAME;
+$("#appVersion").textContent = "v" + APP_VERSION;
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  const bar = $("#updateBar");
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloading) { reloading = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    const offer = (w) => { bar.hidden = false; $("#btnUpdate").onclick = () => w.postMessage("skipWaiting"); };
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const w = reg.installing;
+      w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offer(w); });
+    });
+    // vérifie s'il y a une mise à jour à chaque retour sur l'appli
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch((e) => console.warn("SW", e));
+}
+</script>
+</body>
+</html>
