@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# signature : jamais dans ce dépôt public
+*.jks
+*.keystore
+signature.properties
+*.apk
+*.aab
