@@ -62,6 +62,9 @@
   .mes-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
   .mes-grid details { font-size:12px; color:var(--mute); margin-top:2px; }
   .mes-grid summary { cursor:pointer; color:var(--acc); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--acc); background:#eff6ff; color:var(--ink); border-radius:16px; padding:6px 12px; font-size:13px; }
+  .chip small { color:var(--mute); }
   .cfg-mes { display:grid; grid-template-columns:auto 1fr auto; gap:6px 10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
   nav#tabs { position:fixed; left:0; right:0; bottom:0; height:var(--nav); background:var(--ink); display:flex; z-index:5; }
   nav#tabs button { flex:1; background:none; border:none; border-radius:0; color:#cbd5e1; font-size:12px; padding:4px 2px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
@@ -123,6 +126,53 @@
       </form>
     </section>
     <section class="card">
+      <h2>Aujourd'hui</h2>
+      <div class="kpis" id="kpisHome"></div>
+      <div id="homeFav" style="margin-top:10px"></div>
+      <div id="homeRepas" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px"><button type="button" data-go="repas">+ Ajouter un repas</button></div>
+    </section>
+    <section class="card" data-module="paliers" id="palierCard" hidden><h2>Prochain palier</h2><div id="palierHome"></div></section>
+    <section class="card" data-module="eau">
+      <h2>Eau</h2>
+      <div class="row"><button type="button" class="ghost" data-eau="-1" aria-label="un verre de moins">−</button>
+        <span style="font-size:22px;font-weight:650;min-width:90px;text-align:center" id="eauJour">0</span>
+        <button type="button" data-eau="1">+ 1 verre</button><span class="muted" id="eauCible"></span></div>
+    </section>
+    <section class="card" data-module="seances">
+      <h2>Séance de sport</h2>
+      <form class="entry" id="formSeance">
+        <label class="f">Date<input type="date" name="date" required></label>
+        <label class="f">Type<select name="type"><option>Marche</option><option>Renfo A</option><option>Renfo B</option><option>Vélo</option><option>Natation</option><option>Autre</option></select></label>
+        <label class="f">Durée (min)<input type="text" inputmode="numeric" autocomplete="off" name="duree" required></label>
+        <label class="f">Note<input type="text" name="note" maxlength="100" placeholder="ressenti, distance…"></label>
+        <div><button type="submit">Cocher la séance</button></div>
+      </form>
+      <div id="seancesSemaine" style="margin-top:8px"></div>
+    </section>
+    <section class="card" data-module="sommeil">
+      <h2>Sommeil</h2>
+      <form class="entry" id="formSommeil">
+        <label class="f">Nuit du (date du réveil)<input type="date" name="date" required></label>
+        <label class="f">Durée (h)<input type="text" inputmode="decimal" autocomplete="off" name="heures" placeholder="ex : 7,5" required></label>
+        <label class="f">Qualité<select name="qualite"><option value="">–</option><option value="1">mauvaise</option><option value="2">moyenne</option><option value="3">bonne</option></select></label>
+        <div><button type="submit">Enregistrer</button></div>
+      </form>
+      <div id="sommeilInfo" class="muted" style="margin-top:6px"></div>
+    </section>
+    <section class="card" data-module="tension">
+      <h2>Tension</h2>
+      <form class="entry" id="formTension">
+        <label class="f">Date<input type="date" name="date" required></label>
+        <label class="f">Heure<input type="time" name="heure" data-heure-auto></label>
+        <label class="f">Systolique (mmHg)<input type="text" inputmode="numeric" autocomplete="off" name="sys" required placeholder="le grand chiffre"></label>
+        <label class="f">Diastolique (mmHg)<input type="text" inputmode="numeric" autocomplete="off" name="dia" required placeholder="le petit"></label>
+        <label class="f">Pouls (bpm)<input type="text" inputmode="numeric" autocomplete="off" name="pouls" placeholder="facultatif"></label>
+        <div><button type="submit">Enregistrer</button></div>
+      </form>
+      <div id="tensionInfo" style="margin-top:6px"></div>
+    </section>
+    <section class="card" data-module="mensurations">
       <h2>Mensurations</h2>
       <form id="formMes">
         <div class="row"><label class="f" style="width:160px">Date<input type="date" name="date" required></label>
@@ -132,17 +182,17 @@
           <span class="muted">Mètre ruban à plat, sans serrer, même moment de la journée (idéalement le matin à jeun).</span></div>
       </form>
     </section>
-    <section class="card">
-      <h2>Aujourd'hui</h2>
-      <div class="kpis" id="kpisHome"></div>
-      <div id="homeRepas" style="margin-top:10px"></div>
-      <div class="row" style="margin-top:10px"><button type="button" data-go="repas">+ Ajouter un repas</button></div>
-    </section>
     <section class="card"><h2 id="bilanHomeTitre">Bilan de la semaine</h2><div id="bilanHome"></div></section>
   </div>
 
   <!-- ===== REPAS ===== -->
   <div class="tab" data-tab="repas" hidden>
+    <section class="card" id="favCard" data-module="favoris">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Repas favoris</h2><button type="button" class="ghost small" id="btnGererFav">Gérer</button></div>
+      <p class="muted" style="margin:6px 0">Un appui = ajouté à la date et au repas choisis ci-dessous. Pour créer un favori : ★ sur un repas enregistré.</p>
+      <div class="chips" id="favChips"></div>
+      <div id="favGestion" hidden></div>
+    </section>
     <section class="card">
       <h2>Ajouter un repas</h2>
       <form id="formRepas">
@@ -190,13 +240,14 @@
         <span><i style="background:var(--bad)"></i>objectif <b id="lgObj"></b> kg</span>
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-module="mensurations">
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Mensurations</h2><select id="mesCourbe" style="width:auto"></select></div>
       <div id="chartMes" style="margin-top:8px"></div>
       <div id="tblMes" style="margin-top:8px"></div>
       <div id="whtr"></div>
     </section>
     <section class="card"><h2>Bilan de la semaine</h2><div id="bilan"></div></section>
+    <section class="card" data-module="tension"><h2>Tension : 15 dernières mesures</h2><div id="tblTension"></div></section>
     <section class="card"><h2>Semaines</h2><div class="scroll"><table id="tblWeeks"></table></div></section>
     <section class="card"><h2>Historique</h2><div class="scroll"><table id="tblEntries"></table></div></section>
   </div>
@@ -244,6 +295,22 @@
       <p class="muted">Chaque case est enregistrée dès que tu la quittes.</p>
     </section>
     <section class="card">
+      <h2>Modules affichés</h2>
+      <div id="cfgModules"></div>
+      <p class="muted">Décoche ce que tu n'utilises pas : l'accueil reste court. Les données déjà saisies sont gardées.</p>
+    </section>
+    <section class="card" data-module="paliers">
+      <h2>Paliers et récompenses</h2>
+      <div id="cfgPaliers"></div>
+      <div class="grid" style="margin-top:8px">
+        <label class="f">Palier (kg)<input type="text" inputmode="decimal" autocomplete="off" id="palierPoids"></label>
+        <label class="f">Récompense<input type="text" id="palierRecomp" maxlength="60" placeholder="ex : nouvelle paire de chaussures"></label>
+        <div><button type="button" id="btnAjoutPalier">Ajouter</button></div>
+      </div>
+      <div class="row" style="margin-top:8px"><button type="button" class="ghost small" id="btnPaliers5">Proposer un palier tous les 5 kg</button>
+        <label class="f" style="flex-direction:row;align-items:center;gap:6px">Verres d'eau visés / jour<input type="text" inputmode="numeric" id="eauCibleInput" style="width:70px"></label></div>
+    </section>
+    <section class="card" data-module="mensurations">
       <h2>Mensurations suivies</h2>
       <div id="cfgMes"></div>
       <div class="row" style="margin-top:10px">
@@ -281,6 +348,10 @@ const DEFAULT = {
   entrees: [],      // { date, poids, taille, pas, note, repas: [ ... ] } (+ champs d'autres modules, conservés)
   analyses: [],     // { id, date, nom, valeur, unite, min, max, note }
   aliasAliments: {},// requête normalisée -> code Ciqual choisi par l'utilisateur
+  favoris: [],
+  seances: [],      // { id, date, type, duree, note }
+  paliers: [],      // { id, poids, recompense, atteint (date ou null) }
+  modules: {},      // { nomModule: false } pour masquer un module      // repas favoris : { id, nom, moment, texte, items, kcal, proteines, manuel }
   mesures: [],      // mensurations suivies : { id, nom, actif, perso } (valeurs dans entrees[].mesures, sauf tour de taille = entrees[].taille)
   meta: { lastExport: null }
 };
@@ -316,6 +387,10 @@ function normalize() {
   if (!data.aliasAliments || typeof data.aliasAliments !== "object") data.aliasAliments = {};
   data.meta = Object.assign({}, DEFAULT.meta, data.meta);
   if (!Array.isArray(data.mesures)) data.mesures = [];
+  if (!Array.isArray(data.favoris)) data.favoris = [];
+  if (!Array.isArray(data.seances)) data.seances = [];
+  if (!Array.isArray(data.paliers)) data.paliers = [];
+  if (!data.modules || typeof data.modules !== "object") data.modules = {};
   for (const m of MESURES_BASE) if (!data.mesures.some(x => x.id === m.id)) data.mesures.push({ id: m.id, nom: m.nom, actif: m.actif, perso: false });
   data.version = Math.max(data.version || 1, DEFAULT.version);
 }
@@ -425,6 +500,8 @@ function bilanSemaine(w) {
   const dansCible = kc ? s.kcalJours.filter(v => v <= kc * 1.05).length : null;
   lignes.push(["Repas notés", `${s.jRepas} jour${s.jRepas > 1 ? "s" : ""} sur 7` + (kc && s.kcalJours.length ? `, ${dansCible} dans la cible` : "")]);
   if (s.kcal != null) lignes.push(["Calories moyennes", f0(s.kcal) + " kcal/j" + (kc ? ` (cible ${f0(kc)})` : "")]);
+  if (moduleOn("seances")) { const ss = seancesSemaine(w); lignes.push(["Séances", ss.length ? `${ss.length} (${ss.reduce((a, x) => a + x.duree, 0)} min)` : "aucune"]); }
+  if (moduleOn("sommeil")) { const ns = sorted().filter(e => weekNo(e.date) === w && e.sommeil != null); if (ns.length) lignes.push(["Sommeil moyen", f1(avg(ns.map(e => e.sommeil)), " h") + ` (${ns.length} nuits)`]); }
   if (s.prot != null) lignes.push(["Protéines moyennes", f0(s.prot) + " g/j" + (p.protMin ? ` (cible ${f0(p.protMin)}${p.protMax ? "-" + f0(p.protMax) : ""})` : "")]);
   // une seule action, par ordre de priorité
   const wp = wk.filter(x => x.delta != null && x.w <= w).slice(-3);
@@ -434,6 +511,7 @@ function bilanSemaine(w) {
   else if (kc && s.kcal != null && s.kcal > kc * 1.1) action = `Tu es à ${f0(s.kcal - kc)} kcal/jour au-dessus de ta cible : repère le repas le plus chargé de la semaine et allège-le.`;
   else if (p.protMin && s.prot != null && s.prot < p.protMin) action = `Protéines à ${f0(s.prot)} g/j pour ${f0(p.protMin)} visés : ajoute une source de protéines au petit-déjeuner.`;
   else if (pc && s.pas != null && s.pas < pc * 0.9) action = `Il manque ${f0(pc - s.pas)} pas/jour : glisse une marche quotidienne en plus.`;
+  else if (moduleOn("seances") && !seancesSemaine(w).length) action = "Aucune séance cette semaine : cale la marche du samedi dans ton agenda, même 20 minutes.";
   else if (s.pas == null) action = "Saisis tes pas cette semaine pour suivre l'activité.";
   else action = "Semaine dans les clous : garde exactement le même rythme.";
   return { w, lignes, action };
@@ -476,7 +554,22 @@ function render() {
     const ref = roll.filter(r => d2t(r.date) <= tEnd - 14 * DAY).pop();
     if (ref) rythme = (ref.v - roll[roll.length - 1].v) / ((tEnd - d2t(ref.date)) / (7 * DAY));
   }
-  const eta = rythme && rythme > 0 && reste > 0 ? new Date(Date.now() + reste / rythme * 7 * DAY) : null;
+  // date d'arrivée : fourchette entre rythme récent (3 sem.) et rythme depuis le départ ; seulement avec assez de pesées
+  let etaTxt = "–", etaSub = "il faut 4 pesées sur 2 semaines";
+  const span = W.length ? (d2t(W[W.length - 1].date) - d2t(W[0].date)) / DAY : 0;
+  if (W.length >= 4 && span >= 14 && reste != null) {
+    if (reste <= 0) { etaTxt = "atteint"; etaSub = "objectif atteint 🎉"; }
+    else {
+      const global = (p.poidsDepart - lastAvg) / (span / 7);
+      const taux = [rythme, global].filter(v => v != null && v > 0.05);
+      if (taux.length) {
+        const dates = taux.map(t => new Date(Date.now() + reste / t * 7 * DAY)).sort((a, b) => a - b);
+        const fm = (d) => d.toLocaleDateString("fr-FR", { month: "short", year: "numeric" });
+        etaTxt = fm(dates[0]) === fm(dates[dates.length - 1]) ? fm(dates[0]) : fm(dates[0]) + " – " + fm(dates[dates.length - 1]);
+        etaSub = `sous ${fc(p.objectif)} kg, selon ton rythme réel`;
+      } else etaSub = "rythme trop faible pour estimer";
+    }
+  }
   const kpi = ([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="l">${esc(s)}</div></div>`;
   $("#kpis").innerHTML = [
     ["Semaine", cur >= 1 ? "S" + cur : "–", "depuis le " + fmtD(p.debut)],
@@ -487,7 +580,7 @@ function render() {
     ["Rythme", rythme == null ? "–" : f1(rythme, " kg/sem"), "pente moy. 7 j, cible " + fc(rMin) + "-" + fc(rMax)],
     ["IMC", f1(imc), "taille " + p.tailleCm + " cm"],
     ["Tour de taille", f1(lastTaille?.taille, " cm"), firstTaille && lastTaille && firstTaille !== lastTaille ? f1(lastTaille.taille - firstTaille.taille, " cm") + " depuis le début" : ""],
-    ["Arrivée estimée", eta ? eta.toLocaleDateString("fr-FR", { month:"short", year:"numeric" }) : "–", "au rythme actuel"]
+    ["Arrivée estimée", etaTxt, etaSub]
   ].map(kpi).join("");
 
   // accueil : aujourd'hui
@@ -496,6 +589,7 @@ function render() {
   const barre = (v, c) => c ? `<div class="bar"><i style="width:${Math.min(100, v / c * 100)}%;background:${v > c * 1.05 ? "var(--bad)" : "var(--ok)"}"></i></div>` : "";
   $("#kpisHome").innerHTML = [
     `<div class="kpi"><div class="l">Moyenne 7 j</div><div class="v">${f1(lastAvg, " kg")}</div><div class="l">perdu ${f1(perdu, " kg")}, reste ${f1(reste, " kg")}</div></div>`,
+    `<div class="kpi"><div class="l">Arrivée estimée</div><div class="v" style="font-size:16px">${etaTxt}</div><div class="l">${esc(etaSub)}</div></div>`,
     `<div class="kpi"><div class="l">Calories</div><div class="v">${f0(tT?.kcal)}${p.kcalCible ? `<small class="muted"> / ${f0(p.kcalCible)}</small>` : ""}</div>${barre(tT?.kcal || 0, +p.kcalCible)}</div>`,
     `<div class="kpi"><div class="l">Protéines</div><div class="v">${f0(tT?.proteines)} g${p.protMin ? `<small class="muted"> / ${f0(p.protMin)}</small>` : ""}</div>${p.protMin ? `<div class="bar"><i style="width:${Math.min(100, (tT?.proteines || 0) / p.protMin * 100)}%"></i></div>` : ""}</div>`,
     `<div class="kpi"><div class="l">Pas</div><div class="v">${f0(eT?.pas)}</div><div class="l">${pcCur ? "cible " + f0(pcCur) : cur === 1 ? "semaine de mesure" : ""}</div></div>`
@@ -556,6 +650,9 @@ function render() {
   renderRepasJour();
   renderAnalyses();
   renderMensurations();
+  renderFavoris();
+  renderEau(); renderSeances(); renderSommeil(); renderTension(); renderPaliers(lastAvg);
+  appliquerModules();
   $("#lastExport").textContent = le ? "Dernière sauvegarde : " + new Date(le).toLocaleString("fr-FR") : "Aucune sauvegarde pour l'instant.";
 }
 
@@ -876,12 +973,184 @@ function renderRepasJour() {
       <div class="row" style="justify-content:space-between"><b>${esc(r.moment)}</b><span><b>${f0(r.kcal)}</b> kcal${r.proteines != null ? ` · ${f1(r.proteines)} g prot.` : ""}</span></div>
       <div class="muted">${esc(r.texte || "")}${r.manuel ? ' <span class="tag info">kcal saisies</span>' : ""}${r.items && r.items.some(i => i.suppose) ? ' <span class="tag">quantités supposées</span>' : ""}</div>
       ${r.items && r.items.length ? `<div class="muted" style="font-size:12px">${r.items.map(i => `${esc(i.nom || i.texte)} ${f0(i.g)} g = ${f0(i.kcal)} kcal`).join(" · ")}</div>` : ""}
-      <div class="row" style="justify-content:flex-end"><button type="button" class="small ghost" data-edit="${esc(r.id)}" data-date="${esc(d)}">Modifier</button><button type="button" class="del" data-suppr="${esc(r.id)}" data-date="${esc(d)}">Supprimer</button></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="small ghost" data-fav="${esc(r.id)}" data-date="${esc(d)}" title="Ajouter aux favoris">★ Favori</button><button type="button" class="small ghost" data-edit="${esc(r.id)}" data-date="${esc(d)}">Modifier</button><button type="button" class="del" data-suppr="${esc(r.id)}" data-date="${esc(d)}">Supprimer</button></div>
     </div>`).join("") : `<p class="muted">Aucun repas noté ce jour-là.</p>`)
     + (t ? `<div class="alert ${p.kcalCible && t.kcal > p.kcalCible * 1.05 ? "warn" : "ok"}">Total du jour : <b>${f0(t.kcal)} kcal</b>${p.kcalCible ? ` / ${f0(p.kcalCible)} visées` : ""}, <b>${f1(t.proteines)} g</b> de protéines${p.protMin ? ` / ${f0(p.protMin)}${p.protMax ? "-" + f0(p.protMax) : ""} g visés` : ""}</div>` : "");
 }
+// ---------- modules masquables ----------
+const MODULES = [["favoris", "Repas favoris"], ["mensurations", "Mensurations"], ["seances", "Séances de sport"], ["eau", "Compteur d'eau"],
+  ["sommeil", "Sommeil"], ["tension", "Tension"], ["paliers", "Paliers et récompenses"], ["menus", "Menus et liste de courses"], ["photos", "Photos avant/après"]];
+const moduleOn = (m) => data.modules[m] !== false;
+function appliquerModules() {
+  document.querySelectorAll("[data-module]").forEach(el => { if (el.id === "palierCard") return; el.hidden = !moduleOn(el.dataset.module); });
+}
+function renderCfgModules() {
+  $("#cfgModules").innerHTML = MODULES.map(([k, n]) => `<label class="cfg-mes" style="grid-template-columns:auto 1fr"><input type="checkbox" data-mod="${k}" ${moduleOn(k) ? "checked" : ""} style="width:auto"><span>${n}</span></label>`).join("");
+}
+$("#cfgModules").addEventListener("change", (ev) => {
+  const k = ev.target.dataset.mod; if (!k) return;
+  if (ev.target.checked) delete data.modules[k]; else data.modules[k] = false;
+  if (persist()) { appliquerModules(); render(); toast("Enregistré ✓"); }
+});
+
+// ---------- eau ----------
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-eau]"); if (!b) return;
+  const e = entree(iso());
+  e.eau = Math.max(0, (e.eau || 0) + +b.dataset.eau);
+  save(null);
+});
+$("#eauCibleInput").addEventListener("change", (ev) => { data.profil.eauCible = num(ev.target.value); save(); });
+function renderEau() {
+  const e = entree(iso(), false), n = (e && e.eau) || 0, c = +data.profil.eauCible || null;
+  $("#eauJour").textContent = n + (n > 1 ? " verres" : " verre");
+  $("#eauCible").textContent = c ? `objectif ${c}` + (n >= c ? " ✓" : "") : "";
+  if (document.activeElement !== $("#eauCibleInput")) $("#eauCibleInput").value = data.profil.eauCible ?? "";
+}
+
+// ---------- séances ----------
+const fs = $("#formSeance");
+fs.elements.date.value = iso();
+fs.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const f = fs.elements, d = num(f.duree.value);
+  if (!f.date.value) { toast("Date manquante.", false); return; }
+  if (d == null || d <= 0 || d > 600) { toast("Durée non comprise (en minutes).", false); return; }
+  data.seances.push({ id: uid(), date: f.date.value, type: f.type.value, duree: Math.round(d), note: f.note.value.trim() });
+  f.duree.value = ""; f.note.value = "";
+  save(`${f.type.value} ${Math.round(d)} min cochée ✓`);
+});
+function seancesSemaine(w) { return data.seances.filter(x => weekNo(x.date) === w).sort((a, b) => a.date.localeCompare(b.date)); }
+function renderSeances() {
+  const dow = new Date().getDay();
+  if (!fs.dataset.typeFixe) fs.elements.type.value = dow === 6 ? "Marche" : dow === 0 ? (seancesSemaine(weekNo(iso())).some(x => x.type === "Renfo A") ? "Renfo B" : "Renfo A") : fs.elements.type.value;
+  const ss = seancesSemaine(weekNo(iso()));
+  $("#seancesSemaine").innerHTML = ss.length ? `<div class="muted">Cette semaine : ${ss.length} séance(s), ${ss.reduce((a, x) => a + x.duree, 0)} min</div>` +
+    ss.map(x => `<div class="repas-jour row" style="justify-content:space-between"><span>${fmtD(x.date)} · <b>${esc(x.type)}</b> ${x.duree} min ${x.note ? `<span class="muted">${esc(x.note)}</span>` : ""}</span><button type="button" class="del" data-suppr-s="${esc(x.id)}">✕</button></div>`).join("")
+    : `<p class="muted">Aucune séance cette semaine. Le plan : marche le samedi, renfo à la maison le dimanche.</p>`;
+}
+fs.elements.type.addEventListener("change", () => fs.dataset.typeFixe = "1");
+$("#seancesSemaine").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-suppr-s]"); if (!b) return;
+  data.seances = data.seances.filter(x => x.id !== b.dataset.supprS); save("Séance supprimée");
+});
+
+// ---------- sommeil ----------
+const fsom = $("#formSommeil");
+fsom.elements.date.value = iso();
+fsom.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const f = fsom.elements, h = num(f.heures.value);
+  if (h == null || h < 0 || h > 24) { toast("Durée non comprise (en heures, ex : 7,5).", false); return; }
+  const e = entree(f.date.value);
+  e.sommeil = h; if (f.qualite.value) e.sommeilQualite = +f.qualite.value; else delete e.sommeilQualite;
+  f.heures.value = ""; f.qualite.value = "";
+  save(`Nuit de ${fc(h)} h enregistrée ✓`);
+});
+function renderSommeil() {
+  const ns = sorted().filter(e => e.sommeil != null && d2t(e.date) > Date.now() - 7 * DAY);
+  $("#sommeilInfo").textContent = ns.length ? `Moyenne sur 7 jours : ${f1(avg(ns.map(e => e.sommeil)), " h")} (${ns.length} nuit${ns.length > 1 ? "s" : ""} notée${ns.length > 1 ? "s" : ""}).` : "Aucune nuit notée ces 7 derniers jours.";
+}
+
+// ---------- tension ----------
+const ft = $("#formTension");
+ft.elements.date.value = iso();
+ft.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const f = ft.elements, sy = num(f.sys.value), di = num(f.dia.value), po = num(f.pouls.value);
+  if (sy == null || di == null || sy < 50 || sy > 260 || di < 30 || di > 160) { toast("Valeurs non comprises (ex : 135 et 85).", false); return; }
+  if (f.pouls.value.trim() && (po == null || po < 25 || po > 250)) { toast("Pouls non compris.", false); return; }
+  const e = entree(f.date.value);
+  if (!Array.isArray(e.tension)) e.tension = [];
+  e.tension.push({ id: uid(), heure: heureSaisie(f.heure), sys: Math.round(sy), dia: Math.round(di), pouls: po == null ? null : Math.round(po) });
+  f.sys.value = ""; f.dia.value = ""; f.pouls.value = ""; majHeures(true);
+  save(`Tension ${Math.round(sy)}/${Math.round(di)} enregistrée ✓`);
+});
+function mesuresTension() { return sorted().flatMap(e => (Array.isArray(e.tension) ? e.tension : []).map(t => ({ ...t, date: e.date }))).sort((a, b) => (a.date + (a.heure || "")).localeCompare(b.date + (b.heure || ""))); }
+function renderTension() {
+  const ts = mesuresTension(), der = ts[ts.length - 1];
+  const r7 = ts.filter(t => d2t(t.date) > Date.now() - 7 * DAY);
+  $("#tensionInfo").innerHTML = der ? `<span class="muted">Dernière : <b>${der.sys}/${der.dia}</b>${der.pouls ? `, pouls ${der.pouls}` : ""} (${fmtDC(der.date)} ${esc(der.heure || "")})${r7.length > 1 ? ` · moyenne 7 jours : ${f0(avg(r7.map(t => t.sys)))}/${f0(avg(r7.map(t => t.dia)))} sur ${r7.length} mesures` : ""}. Valeurs à montrer à ton médecin.</span>` : `<span class="muted">Aucune mesure. Idéalement assis, au calme depuis 5 minutes, même bras.</span>`;
+  $("#tblTension").innerHTML = ts.length ? `<table><tr><th>Date</th><th class="n">Sys.</th><th class="n">Dia.</th><th class="n">Pouls</th><th></th></tr>${ts.slice(-15).reverse().map(t => `<tr><td>${fmtD(t.date)} ${esc(t.heure || "")}</td><td class="n">${t.sys}</td><td class="n">${t.dia}</td><td class="n">${t.pouls ?? "–"}</td><td><button type="button" class="del" data-suppr-t="${esc(t.id)}" data-date="${esc(t.date)}">✕</button></td></tr>`).join("")}</table>` : `<p class="muted">Aucune mesure.</p>`;
+}
+$("#tblTension").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-suppr-t]"); if (!b) return;
+  const e = entree(b.dataset.date, false); if (!e) return;
+  e.tension = (e.tension || []).filter(t => t.id !== b.dataset.supprT); save("Mesure supprimée");
+});
+
+// ---------- paliers ----------
+function renderPaliers(lastAvg) {
+  const ps = data.paliers.slice().sort((a, b) => b.poids - a.poids);
+  // marque les paliers atteints (moyenne 7 jours sous le palier)
+  let nouveau = null;
+  for (const pl of ps) if (!pl.atteint && lastAvg != null && lastAvg <= pl.poids) { pl.atteint = iso(); nouveau = pl; }
+  if (nouveau) { persist(); toast(`🎉 Palier ${fc(nouveau.poids)} kg atteint !${nouveau.recompense ? " Récompense : " + nouveau.recompense : ""}`); }
+  const proch = ps.find(pl => !pl.atteint);
+  const on = moduleOn("paliers") && ps.length;
+  $("#palierCard").hidden = !on;
+  if (on) $("#palierHome").innerHTML = proch
+    ? `<div style="font-size:20px;font-weight:650">${fc(proch.poids)} kg <small class="muted">encore ${lastAvg != null ? f1(lastAvg - proch.poids, " kg") : "–"}</small></div>${proch.recompense ? `<div>Récompense : <b>${esc(proch.recompense)}</b></div>` : ""}<div class="muted">${ps.filter(p => p.atteint).length} palier(s) atteint(s) sur ${ps.length}</div>`
+    : `<div class="alert ok">Tous tes paliers sont atteints. Ajoute les suivants dans Profil.</div>`;
+  $("#cfgPaliers").innerHTML = ps.length ? `<table>${ps.map(pl => `<tr><td><b>${fc(pl.poids)} kg</b></td><td>${esc(pl.recompense || "")}</td><td>${pl.atteint ? `<span class="tag ok">atteint ${fmtDC(pl.atteint)}</span>` : ""}</td><td><button type="button" class="del" data-suppr-p="${esc(pl.id)}">✕</button></td></tr>`).join("")}</table>` : `<p class="muted">Aucun palier.</p>`;
+}
+$("#btnAjoutPalier").addEventListener("click", () => {
+  const p = num($("#palierPoids").value);
+  if (p == null || p < 30 || p > 300) { toast("Poids du palier non compris.", false); return; }
+  data.paliers.push({ id: uid(), poids: p, recompense: $("#palierRecomp").value.trim(), atteint: null });
+  $("#palierPoids").value = ""; $("#palierRecomp").value = "";
+  save("Palier ajouté ✓");
+});
+$("#btnPaliers5").addEventListener("click", () => {
+  const p = data.profil; let n = 0;
+  for (let v = Math.floor((p.poidsDepart - 0.01) / 5) * 5; v > p.objectif; v -= 5) if (!data.paliers.some(x => x.poids === v)) { data.paliers.push({ id: uid(), poids: v, recompense: "", atteint: null }); n++; }
+  if (!data.paliers.some(x => x.poids === p.objectif)) { data.paliers.push({ id: uid(), poids: p.objectif, recompense: "", atteint: null }); n++; }
+  save(n + " palier(s) ajouté(s) : ajoute une récompense à chacun");
+});
+$("#cfgPaliers").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-suppr-p]"); if (!b) return;
+  data.paliers = data.paliers.filter(x => x.id !== b.dataset.supprP); save("Palier supprimé");
+});
+
+// ---------- favoris ----------
+function ajouterFavori(id, date, moment) {
+  const f = data.favoris.find(x => x.id === id); if (!f) return;
+  const e = entree(date);
+  if (!Array.isArray(e.repas)) e.repas = [];
+  e.repas.push({ id: uid(), moment: moment || f.moment, texte: f.texte, items: JSON.parse(JSON.stringify(f.items || [])), kcal: f.kcal, proteines: f.proteines, manuel: f.manuel, favori: f.id });
+  save(`${f.nom} ajouté (${moment || f.moment}, ${f0(f.kcal)} kcal) ✓`);
+}
+function renderFavoris() {
+  const chip = (f, cible) => `<button type="button" class="chip" data-addfav="${esc(f.id)}" data-cible="${cible}">${esc(f.nom)} <small>${f0(f.kcal)} kcal</small></button>`;
+  $("#favChips").innerHTML = data.favoris.length ? data.favoris.map(f => chip(f, "form")).join("") : `<span class="muted">Pas encore de favori.</span>`;
+  $("#homeFav").innerHTML = data.favoris.length ? `<div class="muted" style="margin-bottom:4px">Ajouter un favori à aujourd'hui (${esc(momentParDefaut())}) :</div><div class="chips">${data.favoris.map(f => chip(f, "today")).join("")}</div>` : "";
+  if (!$("#favGestion").hidden) $("#favGestion").innerHTML = data.favoris.map(f => `<div class="cfg-mes" data-fid="${esc(f.id)}"><span>★</span><input type="text" data-k="favnom" value="${esc(f.nom)}" maxlength="40"><button type="button" class="del" data-k="favsuppr" title="Supprimer">✕</button></div>`).join("") || `<p class="muted">Aucun favori.</p>`;
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-addfav]"); if (!b) return;
+  if (b.dataset.cible === "today") ajouterFavori(b.dataset.addfav, iso(), momentParDefaut());
+  else ajouterFavori(b.dataset.addfav, fr.elements.date.value || iso(), fr.elements.moment.value);
+  $("#jourRepas").value = b.dataset.cible === "today" ? iso() : (fr.elements.date.value || iso()); renderRepasJour();
+});
+$("#btnGererFav").addEventListener("click", () => { const g = $("#favGestion"); g.hidden = !g.hidden; $("#btnGererFav").textContent = g.hidden ? "Gérer" : "Fermer"; renderFavoris(); });
+$("#favGestion").addEventListener("change", (ev) => {
+  const row = ev.target.closest("[data-fid]"); if (!row || ev.target.dataset.k !== "favnom") return;
+  const f = data.favoris.find(x => x.id === row.dataset.fid), n = ev.target.value.trim();
+  if (f && n) { f.nom = n; persist(); renderFavoris(); toast("Renommé ✓"); }
+});
+$("#favGestion").addEventListener("click", (ev) => {
+  const b = ev.target.closest('[data-k="favsuppr"]'); if (!b) return;
+  data.favoris = data.favoris.filter(x => x.id !== b.closest("[data-fid]").dataset.fid); save("Favori supprimé");
+});
 $("#listeRepas").addEventListener("click", (ev) => {
-  const s = ev.target.closest("[data-suppr]"), m = ev.target.closest("[data-edit]");
+  const s = ev.target.closest("[data-suppr]"), m = ev.target.closest("[data-edit]"), fv = ev.target.closest("[data-fav]");
+  if (fv) {
+    const r = repasDu(entree(fv.dataset.date, false)).find(x => x.id === fv.dataset.fav); if (!r) return;
+    const nom = (r.texte || r.moment + " " + f0(r.kcal) + " kcal").slice(0, 40);
+    if (data.favoris.some(f => f.texte === r.texte && f.kcal === r.kcal)) { toast("Déjà dans tes favoris."); return; }
+    data.favoris.push({ id: uid(), nom, moment: r.moment, texte: r.texte, items: JSON.parse(JSON.stringify(r.items || [])), kcal: r.kcal, proteines: r.proteines, manuel: !!r.manuel });
+    save("★ Ajouté aux favoris"); return;
+  }
   if (s) {
     const e = entree(s.dataset.date, false); if (!e) return;
     e.repas = repasDu(e).filter(r => r.id !== s.dataset.suppr); save("Repas supprimé");
@@ -1002,7 +1271,7 @@ $("#fileImport").addEventListener("change", async (ev) => {
   try {
     const d = JSON.parse(await file.text());
     if (!d.profil || !Array.isArray(d.entrees)) throw new Error("format");
-    data = d; normalize(); renderCfgMes(); buildMesForm(); save(null);
+    data = d; normalize(); renderCfgMes(); renderCfgModules(); buildMesForm(); save(null);
     toast(`Import réussi : ${d.entrees.length} journées.`);
   } catch (e) {
     toast("Fichier non reconnu, rien n'a été importé.", false);
@@ -1014,6 +1283,7 @@ $("#fileImport").addEventListener("change", async (ev) => {
 let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(() => { if (profilOk() && currentTab === "courbes") { redrawChart(); drawMes(); } }, 200); });
 buildMesForm();
 renderCfgMes();
+renderCfgModules();
 majHeures(true);
 render();
 fillProfile();
@@ -1057,7 +1327,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.7.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
