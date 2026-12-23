@@ -2,6 +2,7 @@ package app.kilowatt.suivi
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
@@ -19,6 +20,7 @@ class Pas(private val context: Context) {
     companion object {
         val AUTORISATION = HealthPermission.getReadPermission(StepsRecord::class)
         val AUTORISATIONS = setOf(AUTORISATION)
+        const val FOND = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
         // Santé Connect ne donne pas accès à plus de 30 jours avant l'autorisation.
         const val JOURS_MAX = 30
@@ -32,6 +34,19 @@ class Pas(private val context: Context) {
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
 
     suspend fun autorise() = AUTORISATION in client.permissionController.getGrantedPermissions()
+
+    /** Lecture appli fermée, pour le widget : "accorde", "a_demander" ou "indisponible". */
+    suspend fun fond(): String {
+        if (!disponible()) return "indisponible"
+        val statut = client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)
+        if (statut != HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) return "indisponible"
+        val accordees = client.permissionController.getGrantedPermissions()
+        return when {
+            AUTORISATION !in accordees -> "indisponible"
+            FOND in accordees -> "accorde"
+            else -> "a_demander"
+        }
+    }
 
     /**
      * Pas par jour. Samsung Health écrit un total par journée entière, que le dédoublonnage de
