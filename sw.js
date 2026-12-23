@@ -1,9 +1,9 @@
 // Service worker : appli disponible hors ligne + mises à jour automatiques.
 // Pour publier une mise à jour : modifier les fichiers ET incrémenter VERSION.
 // Les saisies (localStorage) ne sont jamais touchées par une mise à jour.
-const VERSION = "v1.3.1";
+const VERSION = "v1.4.0";
 const CACHE = "kilowatt-" + VERSION;
-const FILES = ["./", "./index.html", "./manifest.webmanifest",
+const FILES = ["./", "./index.html", "./aliments.js", "./data/ciqual.json", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-maskable-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
