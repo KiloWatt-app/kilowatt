@@ -7,8 +7,8 @@
   if (!pont) return;
 
   // dernière version de l'appli Android publiée : à incrémenter avec versionCode (android/app/build.gradle.kts)
-  const APK_VERSION = 1;
-  const APK_ADRESSE = "https://github.com/KiloWatt-app/kilowatt/releases/latest";
+  const APK_VERSION = 2;
+  const APK_ADRESSE = "https://github.com/KiloWatt-app/kilowatt/raw/main/telechargement/KiloWatt.apk";
 
   // --- échanges avec l'appli ---
   const attente = new Map();
@@ -65,7 +65,7 @@
       erreur = etat.ok ? null : etat.erreur;
       if (etat.autorise) {
         const r = await appel("pas", { jours: 30 });
-        if (r.ok) { jours = r.jours; luA = new Date(); reporter(); }
+        if (r.ok) { jours = r.jours; luA = new Date(); reporter(); window.KW_NATIF.quandPas?.(); }
         else erreur = r.erreur;
       }
     } finally { enCours = false; }
@@ -142,6 +142,26 @@
     // pas de profil : la carte reste masquée avec le reste de l'appli
     carte.hidden = !profilOk();
   }
+
+  // ---------- partagé avec synchro.js et telephone.js ----------
+  window.KW_NATIF = {
+    appel, bouton, ligne,
+    titre(texte) { const h = document.createElement("h2"); h.textContent = texte; return h; },
+    rangee(...elements) {
+      const d = document.createElement("div");
+      d.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"; d.append(...elements);
+      return d;
+    },
+    // nouvelle carte en bas de l'onglet Profil, masquée tant qu'elle est vide
+    carte(id) {
+      const s = document.createElement("section");
+      s.id = id; s.className = "card"; s.hidden = true;
+      document.querySelector('.tab[data-tab="profil"]').append(s);
+      return s;
+    },
+    pasDuJour: () => jours.find((x) => x.date === iso())?.pas ?? null,
+    quandPas: null
+  };
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) actualiser(); });
   // profil saisi ou importé : la carte apparaît et les pas du mois sont repris

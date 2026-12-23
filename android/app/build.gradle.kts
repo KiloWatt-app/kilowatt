@@ -18,8 +18,9 @@ android {
         applicationId = "app.kilowatt.suivi"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "ADRESSE", "\"https://kilowatt-app.github.io/kilowatt/\"")
     }
 
@@ -35,9 +36,7 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
         debug {
@@ -45,6 +44,10 @@ android {
             applicationIdSuffix = ".essai"
             buildConfigField("String", "ADRESSE", "\"http://10.0.2.2:8080/\"")
         }
+    }
+
+    packaging {
+        resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
 
     buildFeatures { buildConfig = true }
@@ -61,4 +64,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.health.connect:connect-client:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
+    implementation("com.hierynomus:smbj:0.14.0")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
