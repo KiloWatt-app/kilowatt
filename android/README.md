@@ -5,7 +5,7 @@ Coquille native autour de l'appli web : elle affiche `https://kilowatt-app.githu
 | Changement | À faire |
 |---|---|
 | `index.html`, `pas.js`, `sw.js`... | Pousser sur `main`. Le téléphone affiche « Nouvelle version disponible ». Pas de nouvel APK. |
-| Code dans `android/` | Incrémenter `versionCode` et `versionName` (`app/build.gradle.kts`) et `APK_VERSION` (`pas.js`), compiler, publier l'APK dans une release GitHub. L'appli propose alors le téléchargement. |
+| Code dans `android/` | Incrémenter `versionCode` et `versionName` (`app/build.gradle.kts`) et `APK_VERSION` (`pas.js`), compiler, copier l'APK signé dans `telechargement/KiloWatt.apk`, pousser sur `main`. L'appli propose alors le téléchargement. |
 
 ## Compiler
 
@@ -25,5 +25,19 @@ export KILOWATT_SIGNATURE=/chemin/prive/signature.properties
 ## Pas
 
 - Samsung Health a un total pour le jour : ce total est pris seul. Sinon, total dédoublonné de Santé Connect, qui inclut le compteur du téléphone sur Android 14 et plus à jour.
-- Lecture seule, 30 jours maximum, uniquement quand l'appli est ouverte.
+- Lecture seule, 30 jours maximum.
 - Les jours terminés vont dans l'historique ; une valeur tapée à la main reste prioritaire.
+- Widget : pas lus toutes les 30 min environ si la lecture en arrière-plan est autorisée, sinon ceux de la dernière ouverture.
+
+## Synchro NAS
+
+Partage SMB 2/3 signé, chiffré si le NAS le permet, sur le réseau local seulement. Réglages saisis dans l'appli et chiffrés par Android Keystore : rien dans ce dépôt.
+
+- `kilowatt.json` : données ; `sauvegardes/` : une copie par jour, 30 gardées.
+- Fusion à trois dans `synchro.js` (dernier état commun, téléphone, NAS). Champ modifié des deux côtés : le téléphone l'emporte.
+- Synchro à l'ouverture, au retour dans l'appli et après chaque saisie. Appli fermée : essai environ toutes les heures en Wi-Fi, au bon vouloir d'Android, et jamais si le NAS a changé entre-temps.
+- L'identifiant du NAS est retenu : le mot de passe n'est pas proposé à un autre appareil qui aurait la même adresse.
+
+## Tests
+
+`./gradlew testDebugUnitTest`, avec `KILOWATT_SMB=adresse:port:utilisateur:motdepasse` pour essayer un vrai serveur Samba (voir `NasTest`). `./gradlew connectedDebugAndroidTest` sur émulateur (voir `AppareilTest`).

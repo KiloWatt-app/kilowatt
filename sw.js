@@ -1,9 +1,9 @@
 // Service worker : appli disponible hors ligne + mises à jour automatiques.
 // Pour publier une mise à jour : modifier les fichiers ET incrémenter VERSION.
 // Les saisies (localStorage) ne sont jamais touchées par une mise à jour.
-const VERSION = "v1.8.0";
+const VERSION = "v1.9.0";
 const CACHE = "kilowatt-" + VERSION;
-const FILES = ["./", "./index.html", "./aliments.js", "./pas.js", "./vendor/zxing.min.js", "./data/ciqual.json", "./manifest.webmanifest",
+const FILES = ["./", "./index.html", "./aliments.js", "./pas.js", "./synchro.js", "./telephone.js", "./vendor/zxing.min.js", "./data/ciqual.json", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-maskable-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {

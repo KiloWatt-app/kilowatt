@@ -1416,7 +1416,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.9.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
@@ -1439,5 +1439,7 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 }
 </script>
 <script src="pas.js"></script>
+<script src="synchro.js"></script>
+<script src="telephone.js"></script>
 </body>
 </html>

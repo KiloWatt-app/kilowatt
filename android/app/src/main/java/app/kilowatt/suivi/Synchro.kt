@@ -145,7 +145,8 @@ class Synchro(private val context: Context) {
 
     private fun commun(contenu: String) {
         remplacer(base, contenu)
-        if (attente.exists() && attente.readText() == contenu) attente.delete()
+        // même si elle diffère : après une fusion, la renvoyer plus tard annulerait les ajouts venus du NAS
+        attente.delete()
         prefs.edit { putLong("derniere", System.currentTimeMillis()) }
     }
 

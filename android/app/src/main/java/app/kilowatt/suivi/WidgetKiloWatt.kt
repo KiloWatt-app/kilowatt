@@ -40,8 +40,13 @@ class WidgetKiloWatt : AppWidgetProvider() {
             AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, WidgetKiloWatt::class.java))
 
         fun dessiner(c: Context, pasLus: Long? = null) {
+            val ids = ids(c)
+            if (ids.isNotEmpty()) AppWidgetManager.getInstance(c).updateAppWidget(ids, vue(c, pasLus))
+        }
+
+        internal fun vue(c: Context, pasLus: Long?): RemoteViews {
             val a = affichage(Resume.lire(c), LocalDate.now().toString(), pasLus)
-            val vue = RemoteViews(c.packageName, R.layout.widget).apply {
+            return RemoteViews(c.packageName, R.layout.widget).apply {
                 setTextViewText(R.id.poids, a.poids)
                 setTextViewText(R.id.pas, a.pas)
                 setTextViewText(R.id.kcal, a.kcal)
@@ -50,8 +55,6 @@ class WidgetKiloWatt : AppWidgetProvider() {
                     R.id.widget, PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
                 )
             }
-            val ids = ids(c)
-            if (ids.isNotEmpty()) AppWidgetManager.getInstance(c).updateAppWidget(ids, vue)
         }
     }
 

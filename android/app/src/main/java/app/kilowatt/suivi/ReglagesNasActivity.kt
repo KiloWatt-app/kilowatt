@@ -21,7 +21,7 @@ import java.io.IOException
 class ReglagesNasActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (!BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val synchro = Synchro(applicationContext)
         val connu = synchro.reglages
         val marge = (20 * resources.displayMetrics.density).toInt()
