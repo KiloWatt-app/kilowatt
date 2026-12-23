@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -27,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
@@ -51,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var horsLigne: View
     private var enErreur = false
+    private var affichagePerdu = false
 
     private var choixFichier: ValueCallback<Array<Uri>>? = null
     private var aEnregistrer: Pair<String, (JSONObject) -> Unit>? = null
@@ -135,16 +139,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        if (!affichagePerdu) web.saveState(outState)
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (affichagePerdu) recreate() else web.onResume()
     }
 
     override fun onPause() {
-        web.onPause()
+        if (!affichagePerdu) web.onPause()
         super.onPause()
     }
 
@@ -246,6 +250,15 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             if (!enErreur) horsLigne.visibility = View.GONE
+        }
+
+        // Android peut couper le moteur d'affichage (mémoire) : sans cette reprise, l'appli se fermerait.
+        // Les saisies sont dans le stockage de l'appli, elles ne sont pas perdues.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            (view.parent as? ViewGroup)?.removeView(view)
+            affichagePerdu = true
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) recreate()
+            return true
         }
     }
 
