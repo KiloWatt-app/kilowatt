@@ -281,6 +281,19 @@
       <div id="whtr"></div>
     </section>
     <section class="card"><h2>Bilan de la semaine</h2><div id="bilan"></div></section>
+    <section class="card" data-module="photos">
+      <h2>Photos avant / après</h2>
+      <form class="entry" id="formPhoto">
+        <label class="f">Date<input type="date" name="date" required></label>
+        <label class="f">Pose<select name="pose"><option>Face</option><option>Profil</option><option>Dos</option></select></label>
+        <label class="btn" style="text-align:center">📷 Prendre / choisir<input type="file" name="fichier" accept="image/*" capture="environment" hidden></label>
+      </form>
+      <p class="muted">Une par mois, même pose, même endroit, même lumière, même tenue. Les photos restent sur ce téléphone seulement : elles ne partent ni dans l'export .json, ni sur le NAS, ni sur internet. Pas de sauvegarde automatique : utilise « Télécharger toutes les photos » pour en garder une copie.</p>
+      <div class="row" style="margin-top:8px"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Comparer<select id="cmpA" style="width:auto"></select> et <select id="cmpB" style="width:auto"></select></label></div>
+      <div id="cmpPhotos" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"></div>
+      <div id="galerie" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:8px"><button type="button" class="ghost small" id="btnPhotosDl">Télécharger toutes les photos</button></div>
+    </section>
     <section class="card" data-module="tension"><h2>Tension : 15 dernières mesures</h2><div id="tblTension"></div></section>
     <section class="card"><h2>Semaines</h2><div class="scroll"><table id="tblWeeks"></table></div></section>
     <section class="card"><h2>Historique</h2><div class="scroll"><table id="tblEntries"></table></div></section>
@@ -379,6 +392,7 @@
 
 <script src="aliments.js"></script>
 <script src="menus.js"></script>
+<script src="photos.js"></script>
 <script src="vendor/zxing.min.js" defer></script>
 <script>
 "use strict";
@@ -669,6 +683,11 @@ function render() {
     const jours = derniere ? Math.floor((d2t(todayIso) - d2t(derniere.date)) / DAY) : null;
     if (jours == null || jours >= 14) al.push(["info", derniere ? `Mensurations : dernière prise il y a ${jours} jours, refais-les (bloc Mensurations ci-dessous).` : "Prends tes mensurations de départ (bloc Mensurations ci-dessous), puis toutes les 2 semaines."]);
   }
+  if (moduleOn("photos")) {
+    const dp = data.meta.dernierePhoto;
+    if (!dp) { if (all.length >= 3 && !data.meta.photoRappelVu) al.push(["info", "Photo de départ : une photo face et profil maintenant, tu seras content de l'avoir dans 3 mois (onglet Courbes)."]); }
+    else if (d2t(todayIso) - d2t(dp) >= 30 * DAY) al.push(["info", "Photo du mois : même pose, même endroit (onglet Courbes)."]);
+  }
   const le = data.meta.lastExport;
   const premier = all[0]?.date;
   if (le ? Date.now() - new Date(le).getTime() > 7 * DAY : premier && d2t(todayIso) - d2t(premier) >= 3 * DAY && all.length >= 3)
@@ -739,7 +758,7 @@ function showTab(t, memo = true) {
   document.querySelectorAll(".tab").forEach(el => el.hidden = el.dataset.tab !== t);
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.go === t));
   if (memo) sessionStorage.setItem("kw-tab", t);
-  if (t === "courbes" && profilOk()) { redrawChart(); drawMes(); }
+  if (t === "courbes" && profilOk()) { redrawChart(); drawMes(); renderPhotos(); }
   if (t === "repas") KW_ALIM.charger().then(() => { majSource(); renderMenus(); }).catch(() => {});
 }
 document.addEventListener("click", (ev) => {
@@ -1353,6 +1372,55 @@ $("#btnBilanHtml").addEventListener("click", () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
   a.download = "bilan-kilowatt-" + iso() + ".html"; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Bilan téléchargé ✓");
+});
+
+// ---------- photos ----------
+let photosCache = [], urls = [];
+const fph = $("#formPhoto");
+fph.elements.date.value = iso();
+async function renderPhotos() {
+  if (!moduleOn("photos") || !window.indexedDB) return;
+  try { photosCache = await KW_PHOTOS.tout(); } catch (e) { $("#galerie").innerHTML = `<p class="muted">Stockage des photos indisponible.</p>`; return; }
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const url = (p) => { const u = URL.createObjectURL(p.blob); urls.push(u); return u; };
+  const lib = (p) => `${fmtDC(p.date)} · ${p.pose}`;
+  const opts = photosCache.map(p => `<option value="${esc(p.id)}">${esc(lib(p))}</option>`).join("");
+  const a = $("#cmpA").value, b = $("#cmpB").value;
+  $("#cmpA").innerHTML = opts; $("#cmpB").innerHTML = opts;
+  if (photosCache.length) {
+    $("#cmpA").value = photosCache.some(p => p.id === a) ? a : photosCache[0].id;
+    $("#cmpB").value = photosCache.some(p => p.id === b) ? b : photosCache[photosCache.length - 1].id;
+  }
+  const pa = photosCache.find(p => p.id === $("#cmpA").value), pb = photosCache.find(p => p.id === $("#cmpB").value);
+  $("#cmpPhotos").innerHTML = pa && pb && pa !== pb ? [pa, pb].map(p => `<figure style="margin:0"><img src="${url(p)}" alt="" style="width:100%;border-radius:6px"><figcaption class="muted">${esc(lib(p))}</figcaption></figure>`).join("") : "";
+  const mois = {};
+  for (const p of photosCache) (mois[p.date.slice(0, 7)] = mois[p.date.slice(0, 7)] || []).push(p);
+  $("#galerie").innerHTML = Object.keys(mois).sort().reverse().map(m => `<div class="muted" style="margin-top:6px">${new Date(m + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}</div>
+    <div class="row">${mois[m].map(p => `<div style="position:relative"><img src="${url(p)}" alt="" style="height:110px;border-radius:6px"><button type="button" class="del" data-suppr-ph="${esc(p.id)}" style="position:absolute;top:0;right:0;background:#fff">✕</button><div class="muted" style="font-size:11px">${esc(lib(p))}</div></div>`).join("")}</div>`).join("") || `<p class="muted">Aucune photo.</p>`;
+}
+fph.elements.fichier.addEventListener("change", async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  try {
+    const { blob, w, h } = await KW_PHOTOS.reduire(f);
+    await KW_PHOTOS.ajouter({ id: uid(), date: fph.elements.date.value || iso(), pose: fph.elements.pose.value, type: "image/jpeg", blob, w, h });
+    const dp = fph.elements.date.value || iso();
+    if (!data.meta.dernierePhoto || dp > data.meta.dernierePhoto) data.meta.dernierePhoto = dp;
+    persist();
+    $("#cmpB").innerHTML = ""; // la comparaison passe sur la dernière photo
+    toast("Photo enregistrée sur le téléphone ✓"); renderPhotos(); render();
+  } catch (e) { toast("Photo non enregistrée : " + e.message, false); }
+  ev.target.value = "";
+});
+$("#cmpA").addEventListener("change", renderPhotos); $("#cmpB").addEventListener("change", renderPhotos);
+$("#galerie").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-suppr-ph]"); if (!b) return;
+  if (!confirm("Supprimer définitivement cette photo ?")) return;
+  await KW_PHOTOS.supprimer(b.dataset.supprPh); renderPhotos(); toast("Photo supprimée");
+});
+$("#btnPhotosDl").addEventListener("click", async () => {
+  const l = await KW_PHOTOS.tout(); if (!l.length) { toast("Aucune photo.", false); return; }
+  for (const p of l) { const a = document.createElement("a"); a.href = URL.createObjectURL(p.blob); a.download = `kilowatt-${p.date}-${p.pose.toLowerCase()}.jpg`; document.body.appendChild(a); a.click(); a.remove(); await new Promise(r => setTimeout(r, 400)); }
+  toast(l.length + " photo(s) téléchargée(s)");
 });
 
 // ---------- favoris ----------
