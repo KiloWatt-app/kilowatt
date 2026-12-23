@@ -66,6 +66,17 @@
   .chip { border:1px solid var(--acc); background:#eff6ff; color:var(--ink); border-radius:16px; padding:6px 12px; font-size:13px; }
   .chip small { color:var(--mute); }
   .cfg-mes { display:grid; grid-template-columns:auto 1fr auto; gap:6px 10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  #printZone { display:none; }
+  @media print {
+    body.printing > *:not(#printZone) { display:none !important; }
+    body.printing #printZone { display:block; font-size:12px; color:#000; }
+    body.printing { padding:0; background:#fff; }
+    #printZone h1 { font-size:18px; } #printZone h2 { font-size:14px; margin:14px 0 4px; border-bottom:1px solid #999; }
+    #printZone table { font-size:11px; } #printZone th, #printZone td { padding:3px 5px; border-bottom:1px solid #ccc; }
+  }
+  .jour-menu summary { cursor:pointer; padding:6px 0; }
+  .slot { display:grid; grid-template-columns:1fr auto; gap:4px 8px; align-items:center; padding:6px 0; border-top:1px dashed var(--line); }
+  .slot select { font-size:13px; }
   nav#tabs { position:fixed; left:0; right:0; bottom:0; height:var(--nav); background:var(--ink); display:flex; z-index:5; }
   nav#tabs button { flex:1; background:none; border:none; border-radius:0; color:#cbd5e1; font-size:12px; padding:4px 2px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
   nav#tabs button b { font-size:19px; font-weight:400; line-height:1; }
@@ -235,6 +246,18 @@
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Repas du jour</h2><input type="date" id="jourRepas" style="width:auto"></div>
       <div id="listeRepas" style="margin-top:10px"></div>
     </section>
+    <section class="card" data-module="menus">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Menus de la semaine</h2>
+        <span class="row"><button type="button" class="ghost small" id="btnSemPrec">◀</button><span id="semMenu" class="muted"></span><button type="button" class="ghost small" id="btnSemSuiv">▶</button></span></div>
+      <p class="muted" style="margin:6px 0">Recettes types du plan, féculents ajustés pour viser ta cible moins 150 kcal de marge (lait, sauce, fruit en plus). Change un repas avec la liste, ou mets un favori. « + journal » l'ajoute à tes repas du jour.</p>
+      <div id="menuJours"></div>
+      <div class="row" style="margin-top:8px"><button type="button" class="ghost small" id="btnMenuReset">Recréer la semaine</button></div>
+    </section>
+    <section class="card" data-module="menus">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Liste de courses</h2><button type="button" class="ghost small" id="btnPrintCourses">Imprimer</button></div>
+      <p class="muted" style="margin:6px 0">Quantités pour la semaine, poids dans l'assiette (riz, pâtes et lentilles : poids cuit).</p>
+      <div id="listeCourses"></div>
+    </section>
     <p class="muted" id="sourceCiqual">Valeurs nutritionnelles : table Ciqual de l'Anses.</p>
   </div>
 
@@ -340,14 +363,22 @@
       <p class="muted">Les données vivent sur cet appareil. Exporte au moins une fois par semaine et garde le fichier ailleurs (PC, NAS, mail).</p>
     </section>
     <section class="card">
+      <h2>Bilan pour le médecin</h2>
+      <p class="muted">Une synthèse sur papier : poids, mensurations, tension, activité, repas et analyses. Imprime-la, ou télécharge-la (page web lisible sur tout appareil).</p>
+      <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Période<select id="bilanPeriode" style="width:auto"><option value="4">4 semaines</option><option value="12" selected>12 semaines</option><option value="0">depuis le départ</option></select></label>
+        <button type="button" id="btnBilanPrint">Imprimer</button><button type="button" class="ghost" id="btnBilanHtml">Télécharger (.html)</button></div>
+    </section>
+    <section class="card">
       <h2>Sources</h2>
       <p class="muted">Produits scannés : Open Food Facts (openfoodfacts.org), base collaborative sous licence ODbL. Lecture des codes-barres : bibliothèque ZXing (Apache 2.0).</p>
       <p class="muted" id="sourcesTxt">Valeurs nutritionnelles : table de composition nutritionnelle Ciqual, Anses (ciqual.anses.fr). Les poids « à l'unité » (1 œuf, 1 yaourt…) sont des estimations à corriger.</p>
     </section>
   </div>
 </main>
+<div id="printZone"></div>
 
 <script src="aliments.js"></script>
+<script src="menus.js"></script>
 <script src="vendor/zxing.min.js" defer></script>
 <script>
 "use strict";
@@ -362,6 +393,7 @@ const DEFAULT = {
   analyses: [],     // { id, date, nom, valeur, unite, min, max, note }
   aliasAliments: {},// requête normalisée -> code Ciqual choisi par l'utilisateur
   favoris: [],
+  menu: null,       // menu de la semaine : { debut (lundi), choix { "jour|moment": idRecette | "fav:id" }, coches { code: true } }
   produits: {},     // produits scannés (Open Food Facts), par code-barres : { nom, marque, kcal, proteines, glucides, lipides, portion } pour 100 g
   seances: [],      // { id, date, type, duree, note }
   paliers: [],      // { id, poids, recompense, atteint (date ou null) }
@@ -667,6 +699,7 @@ function render() {
   renderMensurations();
   renderFavoris();
   renderEau(); renderSeances(); renderSommeil(); renderTension(); renderPaliers(lastAvg);
+  if (currentTab === "repas") renderMenus();
   appliquerModules();
   $("#lastExport").textContent = le ? "Dernière sauvegarde : " + new Date(le).toLocaleString("fr-FR") : "Aucune sauvegarde pour l'instant.";
 }
@@ -707,7 +740,7 @@ function showTab(t, memo = true) {
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.go === t));
   if (memo) sessionStorage.setItem("kw-tab", t);
   if (t === "courbes" && profilOk()) { redrawChart(); drawMes(); }
-  if (t === "repas") KW_ALIM.charger().then(majSource).catch(() => {});
+  if (t === "repas") KW_ALIM.charger().then(() => { majSource(); renderMenus(); }).catch(() => {});
 }
 document.addEventListener("click", (ev) => {
   const g = ev.target.closest("[data-go]");
@@ -1200,6 +1233,128 @@ async function produitTrouve(code) {
   } catch (e) { $("#scanRes").textContent = "Pas de connexion à Open Food Facts : réessaie avec du réseau, ou saisis les kcal."; }
 }
 
+// ---------- menus + liste de courses ----------
+let semOffset = 0;
+function menuCourant() {
+  const debut = KW_MENUS.isoD(new Date(KW_MENUS.lundi().getTime() + semOffset * 7 * DAY));
+  if (!data.menu || data.menu.debut !== debut) {
+    if (semOffset < 0) return null;
+    data.menu = KW_MENUS.planDefaut(debut); persist();
+  }
+  return data.menu;
+}
+function renderMenus() {
+  if (!moduleOn("menus")) return;
+  if (!KW_ALIM.pret()) { $("#menuJours").innerHTML = `<p class="muted">Chargement de la table des aliments…</p>`; KW_ALIM.charger().then(renderMenus).catch(() => $("#menuJours").innerHTML = `<p class="muted">Table des aliments indisponible hors connexion au premier usage.</p>`); return; }
+  const menu = menuCourant();
+  const d0 = new Date(KW_MENUS.lundi().getTime() + semOffset * 7 * DAY);
+  $("#semMenu").textContent = "semaine du " + d0.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (!menu) { $("#menuJours").innerHTML = `<p class="muted">Pas de menu enregistré pour cette semaine passée.</p>`; $("#listeCourses").innerHTML = ""; return; }
+  const cible = +data.profil.kcalCible || null, auj = iso();
+  const ouvert = $("#menuJours").querySelector("details[open]")?.dataset.j;
+  $("#menuJours").innerHTML = [0, 1, 2, 3, 4, 5, 6].map(i => {
+    const date = KW_MENUS.isoD(new Date(d0.getTime() + i * DAY)), j = KW_MENUS.journee(menu, i);
+    const opts = (m, cur) => KW_MENUS.parMoment(m).concat(m === "Dîner" ? [] : []).map(k => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(KW_MENUS.R[k].nom)}</option>`).join("") +
+      (data.favoris.length ? `<optgroup label="Favoris">${data.favoris.map(f => `<option value="fav:${esc(f.id)}" ${"fav:" + f.id === cur ? "selected" : ""}>★ ${esc(f.nom)}</option>`).join("")}</optgroup>` : "") +
+      `<option value="" ${!cur ? "selected" : ""}>— rien —</option>`;
+    const isOpen = ouvert != null ? ouvert === String(i) : date === auj;
+    return `<details class="jour-menu" data-j="${i}" ${isOpen ? "open" : ""}><summary><b>${fmtD(date)}</b> · ${f0(j.kcal)} kcal, ${f0(j.proteines)} g prot.${cible && Math.abs(j.kcal - (cible - KW_MENUS.MARGE)) > cible * 0.1 ? ` <span class="tag">écart ${j.kcal > cible - KW_MENUS.MARGE ? "+" : ""}${f0(j.kcal - cible + KW_MENUS.MARGE)}</span>` : ""}</summary>
+      ${j.slots.map(s => `<div class="slot"><label class="f">${s.m}<select data-slot="${i}|${s.m}">${opts(s.m, s.id)}</select></label>
+        ${s.c ? `<button type="button" class="small ghost" data-journal="${i}|${s.m}" data-date="${date}">+ journal</button>` : "<span></span>"}
+        ${s.c && s.items && s.items.length ? `<div class="muted" style="grid-column:1/-1;font-size:12px">${s.items.map(([c, g]) => `${esc((KW_ALIM.parCode(c) || [, "?"])[1])} ${g} g`).join(" · ")}</div>` : s.c && s.c.budget ? `<div class="muted" style="grid-column:1/-1;font-size:12px">budget d'environ ${s.c.budget} kcal, à saisir après coup</div>` : ""}</div>`).join("")}
+    </details>`;
+  }).join("");
+  // liste de courses
+  const lc = KW_MENUS.courses(menu), coches = menu.coches || {};
+  const fmtG = (g, code) => (code === 22000 ? `≈ ${Math.ceil(g / 50)} œufs (${Math.round(g)} g)` : g >= 1000 ? fc(Math.round(g / 100) / 10) + " kg" : Math.round(g) + " g");
+  $("#listeCourses").innerHTML = Object.keys(lc).sort().map(ray => `<div style="margin-top:6px"><b>${esc(ray)}</b>${lc[ray].sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map(a =>
+    `<label class="cfg-mes" style="grid-template-columns:auto 1fr auto"><input type="checkbox" data-coche="${a.code}" ${coches[a.code] ? "checked" : ""} style="width:auto"><span ${coches[a.code] ? 'style="text-decoration:line-through;color:var(--mute)"' : ""}>${esc(a.nom)}</span><span class="n">${fmtG(a.g, a.code)}</span></label>`).join("")}</div>`).join("");
+}
+$("#menuJours").addEventListener("change", (ev) => {
+  const k = ev.target.dataset.slot; if (!k || !data.menu) return;
+  if (ev.target.value) data.menu.choix[k] = ev.target.value; else delete data.menu.choix[k];
+  persist(); renderMenus();
+});
+$("#menuJours").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-journal]"); if (!b) return;
+  const [i, m] = b.dataset.journal.split("|"), j = KW_MENUS.journee(data.menu, +i), s = j.slots.find(x => x.m === m);
+  if (!s || !s.c) return;
+  if (s.c.fav) { ajouterFavori(s.c.fav.id, b.dataset.date, m); return; }
+  if (s.c.budget) { showTab("repas"); fr.elements.date.value = b.dataset.date; fr.elements.moment.value = m; fr.elements.texte.focus(); toast("Repas plaisir : décris-le ou saisis les kcal."); return; }
+  const items = s.items.map(([c, g]) => { const row = KW_ALIM.parCode(c), v = KW_ALIM.valeurs(row, g); return { texte: `${g} g ${row[1]}`, code: c, nom: row[1], g, kcal: v.kcal, proteines: v.proteines, suppose: false }; });
+  const e = entree(b.dataset.date); if (!Array.isArray(e.repas)) e.repas = [];
+  e.repas.push({ id: uid(), moment: m, texte: s.c.nom, items, kcal: items.reduce((a, x) => a + (x.kcal || 0), 0), proteines: Math.round(items.reduce((a, x) => a + (x.proteines || 0), 0) * 10) / 10, manuel: false, menu: true });
+  $("#jourRepas").value = b.dataset.date;
+  save(`${m} du menu ajouté au journal ✓`);
+});
+$("#listeCourses").addEventListener("change", (ev) => {
+  const c = ev.target.dataset.coche; if (!c || !data.menu) return;
+  data.menu.coches = data.menu.coches || {};
+  if (ev.target.checked) data.menu.coches[c] = true; else delete data.menu.coches[c];
+  persist(); renderMenus();
+});
+$("#btnSemPrec").addEventListener("click", () => { semOffset = Math.max(-1, semOffset - 1); renderMenus(); });
+$("#btnSemSuiv").addEventListener("click", () => { semOffset = Math.min(1, semOffset + 1); renderMenus(); });
+$("#btnMenuReset").addEventListener("click", () => {
+  if (!confirm("Recréer les menus de cette semaine (tes changements seront perdus) ?")) return;
+  data.menu = KW_MENUS.planDefaut(KW_MENUS.isoD(new Date(KW_MENUS.lundi().getTime() + semOffset * 7 * DAY))); persist(); renderMenus();
+});
+function imprimer(html) {
+  $("#printZone").innerHTML = html;
+  document.body.classList.add("printing");
+  const fin = () => { document.body.classList.remove("printing"); window.removeEventListener("afterprint", fin); };
+  window.addEventListener("afterprint", fin);
+  setTimeout(() => { window.print(); setTimeout(fin, 1000); }, 50);
+}
+$("#btnPrintCourses").addEventListener("click", () => {
+  if (!data.menu) return;
+  const lc = KW_MENUS.courses(data.menu), fmtG = (g, code) => (code === 22000 ? `≈ ${Math.ceil(g / 50)} œufs` : g >= 1000 ? fc(Math.round(g / 100) / 10) + " kg" : Math.round(g) + " g");
+  imprimer(`<h1>Liste de courses · semaine du ${fmtD(data.menu.debut)}</h1>` + Object.keys(lc).sort().map(ray => `<h2>${esc(ray)}</h2><table>${lc[ray].map(a => `<tr><td>☐ ${esc(a.nom)}</td><td class="n">${fmtG(a.g, a.code)}</td></tr>`).join("")}</table>`).join(""));
+});
+
+// ---------- bilan pour le médecin ----------
+function bilanMedecinHTML() {
+  const p = data.profil, sem = +$("#bilanPeriode").value, fin = iso();
+  const debutP = sem ? iso(new Date(Date.now() - sem * 7 * DAY)) : p.debut;
+  const dans = (d) => d >= debutP && d <= fin;
+  const all = sorted(), W = all.filter(e => e.poids != null), Wp = W.filter(e => dans(e.date));
+  const last = W[W.length - 1], first = Wp[0];
+  const t = (rows, head) => `<table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+  let h = `<h1>Bilan de suivi · du ${fmtDC(debutP)} au ${fmtDC(fin)}</h1>
+    <p>Nom : ______________________ · Taille : ${p.tailleCm} cm · Suivi depuis le ${fmtDC(p.debut)}</p>`;
+  h += `<h2>Poids</h2><p>Départ du suivi : ${f1(p.poidsDepart, " kg")} · Dernière pesée : ${last ? f1(last.poids, " kg") + " (" + fmtDC(last.date) + ")" : "–"} · Évolution sur la période : ${first && last ? f1(last.poids - first.poids, " kg") : "–"} · IMC actuel : ${last ? f1(last.poids / Math.pow(p.tailleCm / 100, 2)) : "–"}</p>`;
+  const wk = weeks().filter(w => w.poids != null && (!sem || w.w > weekNo(fin) - sem));
+  if (wk.length) h += t(wk.map(w => [`S${w.w}`, f1(w.poids, " kg"), w.pas != null ? f0(w.pas) : "–", w.kcal != null ? f0(w.kcal) : "–"]), ["Semaine", "Poids moyen", "Pas / jour", "kcal / jour"]);
+  const mes = data.mesures.filter(m => serieMes(m.id).length);
+  if (mes.length) h += `<h2>Mensurations (cm)</h2>` + t(mes.map(m => { const sr = serieMes(m.id), a = sr[0], b = sr[sr.length - 1]; return [esc(m.nom), `${f1(a.v)} (${fmtDC(a.date)})`, `${f1(b.v)} (${fmtDC(b.date)})`, f1(b.v - a.v)]; }), ["Mesure", "Première", "Dernière", "Écart"]);
+  const tt = serieMes("taille");
+  if (tt.length) h += `<p>Rapport tour de taille / taille : ${(tt[tt.length - 1].v / p.tailleCm).toFixed(2).replace(".", ",")}</p>`;
+  const ts = mesuresTension().filter(x => dans(x.date));
+  if (ts.length) h += `<h2>Tension artérielle (${ts.length} mesures)</h2><p>Moyenne : ${f0(avg(ts.map(x => x.sys)))}/${f0(avg(ts.map(x => x.dia)))} mmHg${ts.some(x => x.pouls) ? ", pouls " + f0(avg(ts.filter(x => x.pouls).map(x => x.pouls))) : ""}</p>` + t(ts.slice(-20).map(x => [fmtDC(x.date) + " " + esc(x.heure || ""), x.sys, x.dia, x.pouls ?? "–"]), ["Date", "Sys.", "Dia.", "Pouls"]);
+  const ns = all.filter(e => e.sommeil != null && dans(e.date));
+  if (ns.length) h += `<h2>Sommeil</h2><p>Moyenne : ${f1(avg(ns.map(e => e.sommeil)), " h")} sur ${ns.length} nuits notées.</p>`;
+  const ss = data.seances.filter(x => dans(x.date));
+  const pas = all.filter(e => e.pas != null && dans(e.date));
+  h += `<h2>Activité</h2><p>Pas moyens : ${pas.length ? f0(avg(pas.map(e => e.pas))) + " / jour (" + pas.length + " jours)" : "non saisis"} · Séances : ${ss.length} (${ss.reduce((a, x) => a + x.duree, 0)} min au total)</p>`;
+  const jr = all.filter(e => dans(e.date)).map(e => totalJour(e)).filter(x => x && x.kcal != null);
+  if (jr.length) h += `<h2>Alimentation</h2><p>Apport moyen noté : ${f0(avg(jr.map(x => x.kcal)))} kcal / jour, ${f0(avg(jr.filter(x => x.proteines != null).map(x => x.proteines)))} g de protéines (${jr.length} jours renseignés).</p>`;
+  if (data.analyses.length) {
+    const g = {}; for (const a of data.analyses) (g[a.nom] = g[a.nom] || []).push(a);
+    h += `<h2>Analyses de sang (valeurs et normes du laboratoire)</h2>` + t(Object.keys(g).sort().map(n => { const hh = g[n].sort((a, b) => b.date.localeCompare(a.date)); const d = hh[0], pr = hh[1];
+      return [esc(n), `${fc(d.valeur)} ${esc(d.unite)} (${fmtDC(d.date)})`, d.min != null || d.max != null ? `${d.min != null ? fc(d.min) : "…"} – ${d.max != null ? fc(d.max) : "…"}` : "–", statut(d)[1], pr ? `${fc(pr.valeur)} (${fmtDC(pr.date)})` : "–"]; }), ["Analyse", "Dernière", "Norme labo", "Position", "Précédente"]);
+  }
+  h += `<p style="margin-top:16px;color:#555">Document établi à partir des saisies du patient dans l'application KiloWatt, le ${new Date().toLocaleDateString("fr-FR")}. Valeurs déclaratives, non vérifiées.</p>`;
+  return h;
+}
+$("#btnBilanPrint").addEventListener("click", () => imprimer(bilanMedecinHTML()));
+$("#btnBilanHtml").addEventListener("click", () => {
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bilan de suivi</title>
+<style>body{font:14px/1.4 system-ui,sans-serif;max-width:800px;margin:20px auto;padding:0 12px;color:#111}h1{font-size:20px}h2{font-size:16px;border-bottom:1px solid #999;margin-top:18px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid #ddd}</style></head><body>${bilanMedecinHTML()}</body></html>`;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  a.download = "bilan-kilowatt-" + iso() + ".html"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Bilan téléchargé ✓");
+});
+
 // ---------- favoris ----------
 function ajouterFavori(id, date, moment) {
   const f = data.favoris.find(x => x.id === id); if (!f) return;
@@ -1416,7 +1571,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "2.0.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
