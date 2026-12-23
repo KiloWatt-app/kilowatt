@@ -54,6 +54,16 @@
   </div>
 </header>
 
+<div id="installBar" hidden style="background:#facc15;color:#1d2330;padding:12px 16px">
+  <div style="max-width:1000px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <span id="installText"><b>Installe KiloWatt</b> sur ton téléphone : icône sur l'écran d'accueil, marche hors ligne.</span>
+    <span style="display:flex;gap:8px">
+      <button id="btnInstall" type="button" hidden>Installer KiloWatt</button>
+      <button id="btnCopyLink" type="button" class="ghost" hidden>Copier le lien</button>
+      <button id="btnInstallClose" type="button" class="ghost" title="Masquer">✕</button>
+    </span>
+  </div>
+</div>
 <div id="updateBar" class="alert info" hidden style="margin:12px auto;max-width:1000px;display:flex;gap:12px;align-items:center;justify-content:space-between">
   <span>Nouvelle version disponible. Tes saisies sont conservées.</span>
   <button id="btnUpdate" type="button">Mettre à jour</button>
@@ -367,10 +377,44 @@ $("#fileImport").addEventListener("change", async (ev) => {
 window.addEventListener("resize", () => render());
 render();
 
+// --- bandeau d'installation ---
+(function () {
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (installed || !location.protocol.startsWith("http") || localStorage.getItem("kw-install-hide") === "1") return;
+  const bar = $("#installBar"), btn = $("#btnInstall"), txt = $("#installText"), copy = $("#btnCopyLink");
+  let deferred = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); deferred = e;
+    txt.innerHTML = "<b>Installe KiloWatt</b> : icône sur l'écran d'accueil, marche hors ligne.";
+    btn.hidden = false; copy.hidden = true; bar.hidden = false;
+  });
+  btn.addEventListener("click", async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    const choice = await deferred.userChoice.catch(() => null);
+    deferred = null;
+    if (choice && choice.outcome === "accepted") bar.hidden = true;
+  });
+  window.addEventListener("appinstalled", () => { bar.hidden = true; });
+  // si le navigateur ne propose pas l'installation (fenêtre intégrée à une autre appli, etc.) : aide manuelle
+  setTimeout(() => {
+    if (deferred || !bar.hidden) return;
+    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+    if (!mobile) return;
+    txt.innerHTML = "<b>Pour installer KiloWatt</b> : ouvre cette adresse dans <b>Chrome</b> (copie le lien puis colle-le dans Chrome), puis menu <b>⋮</b> → <b>Installer l'application</b> (ou « Ajouter à l'écran d'accueil »).";
+    copy.hidden = false; bar.hidden = false;
+  }, 2500);
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(location.origin + location.pathname); copy.textContent = "Lien copié ✓"; }
+    catch { prompt("Copie ce lien :", location.origin + location.pathname); }
+  });
+  $("#btnInstallClose").addEventListener("click", () => { bar.hidden = true; localStorage.setItem("kw-install-hide", "1"); });
+})();
+
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
