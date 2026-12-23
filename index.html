@@ -64,6 +64,7 @@
     </span>
   </div>
 </div>
+<div id="toast" hidden style="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9;padding:10px 16px;border-radius:8px;color:#fff;font-weight:600;box-shadow:0 4px 14px #0003"></div>
 <div id="updateBar" class="alert info" hidden style="margin:12px auto;max-width:1000px;display:flex;gap:12px;align-items:center;justify-content:space-between">
   <span>Nouvelle version disponible. Tes saisies sont conservées.</span>
   <button id="btnUpdate" type="button">Mettre à jour</button>
@@ -85,9 +86,9 @@
     <h2>Saisie du jour</h2>
     <form class="entry" id="formEntry">
       <label class="f">Date<input type="date" name="date" required></label>
-      <label class="f">Poids (kg)<input type="number" name="poids" step="0.1" min="40" max="250" placeholder="lun + jeu"></label>
-      <label class="f">Tour de taille (cm)<input type="number" name="taille" step="0.5" min="50" max="200" placeholder="lundi"></label>
-      <label class="f">Pas<input type="number" name="pas" step="1" min="0" max="100000"></label>
+      <label class="f">Poids (kg)<input type="text" inputmode="decimal" autocomplete="off" name="poids" placeholder="lun + jeu"></label>
+      <label class="f">Tour de taille (cm)<input type="text" inputmode="decimal" autocomplete="off" name="taille" placeholder="lundi"></label>
+      <label class="f">Pas<input type="text" inputmode="numeric" autocomplete="off" name="pas" ></label>
       <label class="f" style="grid-column:1/-1">Note<input type="text" name="note" maxlength="200" placeholder="ressenti, écart, sortie..."></label>
       <div><button type="submit">Enregistrer</button></div>
     </form>
@@ -118,15 +119,15 @@
   <section class="card">
     <h2>Profil</h2>
     <form class="entry" id="formProfile">
-      <label class="f">Taille (cm)<input type="number" name="tailleCm" step="1"></label>
+      <label class="f">Taille (cm)<input type="text" inputmode="numeric" autocomplete="off" name="tailleCm" ></label>
       <label class="f">Date de départ<input type="date" name="debut"></label>
-      <label class="f">Poids de départ (kg)<input type="number" name="poidsDepart" step="0.1"></label>
-      <label class="f">Objectif (kg)<input type="number" name="objectif" step="0.1"></label>
-      <label class="f">Pas de base (sem. 1)<input type="number" name="pasBase" step="100" placeholder="calculé si vide"></label>
-      <label class="f">Rythme cible min (kg/sem)<input type="number" name="rythmeMin" step="0.1" min="0" max="2"></label>
-      <label class="f">Rythme cible max (kg/sem)<input type="number" name="rythmeMax" step="0.1" min="0" max="2"></label>
-      <label class="f">Pas/jour visés<input type="number" name="pasCible" step="500" min="0"></label>
-      <label class="f">Palier à signaler (kg)<input type="number" name="palier" step="0.5" placeholder="facultatif"></label>
+      <label class="f">Poids de départ (kg)<input type="text" inputmode="decimal" autocomplete="off" name="poidsDepart" ></label>
+      <label class="f">Objectif (kg)<input type="text" inputmode="decimal" autocomplete="off" name="objectif" ></label>
+      <label class="f">Pas de base (sem. 1)<input type="text" inputmode="numeric" autocomplete="off" name="pasBase" placeholder="calculé si vide"></label>
+      <label class="f">Rythme cible min (kg/sem)<input type="text" inputmode="decimal" autocomplete="off" name="rythmeMin" ></label>
+      <label class="f">Rythme cible max (kg/sem)<input type="text" inputmode="decimal" autocomplete="off" name="rythmeMax" ></label>
+      <label class="f">Pas/jour visés<input type="text" inputmode="numeric" autocomplete="off" name="pasCible" ></label>
+      <label class="f">Palier à signaler (kg)<input type="text" inputmode="decimal" autocomplete="off" name="palier" placeholder="facultatif"></label>
       <div><button type="submit">Enregistrer le profil</button></div>
     </form>
   </section>
@@ -157,10 +158,27 @@ const PROFIL_KEYS = ["tailleCm", "debut", "poidsDepart", "objectif", "pasBase", 
 const profilOk = () => { const p = data.profil; return !!(p.tailleCm && p.debut && p.poidsDepart && p.objectif); };
 // complète un profil ancien/importé avec les réglages par défaut manquants
 function normalize() { data.profil = Object.assign({}, DEFAULT.profil, data.profil); }
-function save() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
+function toast(msg, ok = true) {
+  const t = $("#toast"); t.textContent = msg; t.style.background = ok ? "#16a34a" : "#dc2626"; t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, ok ? 1800 : 6000);
+}
+function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
+  catch (e) { toast("Échec de l'enregistrement sur l'appareil : " + e.message, false); return false; }
+}
+function save(msg = "Enregistré ✓") { if (persist()) { render(); fillProfile(); if (msg) toast(msg); } }
+// remplit le formulaire profil depuis les données : seulement au chargement, après enregistrement et import
+function fillProfile() {
+  const fp = $("#formProfile"), p = data.profil;
+  for (const k of PROFIL_KEYS) fp.elements[k].value = p[k] == null ? "" : (k === "debut" ? p[k] : String(p[k]).replace(".", ","));
+}
 
 const $ = (s) => document.querySelector(s);
-const num = (v) => (v === "" || v === null || v === undefined || isNaN(+v)) ? null : +v;
+const num = (v) => {
+  if (v === null || v === undefined) return null;
+  const t = String(v).trim().replace(/\s/g, "").replace(",", ".");
+  return t === "" || isNaN(+t) ? null : +t;
+};
 const d2t = (s) => new Date(s + "T12:00:00").getTime();
 const fmtD = (s) => new Date(s + "T12:00:00").toLocaleDateString("fr-FR", { weekday:"short", day:"2-digit", month:"2-digit", year:"2-digit" });
 const f1 = (v, u = "") => v === null || v === undefined ? "–" : v.toFixed(1).replace(".", ",") + u;
@@ -220,8 +238,6 @@ function render() {
   const ok = profilOk();
   $("#setup").hidden = ok;
   document.querySelectorAll(".needs-profile").forEach(el => el.hidden = !ok);
-  const fp0 = $("#formProfile");
-  for (const k of PROFIL_KEYS) if (document.activeElement !== fp0.elements[k]) fp0.elements[k].value = p[k] ?? "";
   if (!ok) return;
   const rMin = +p.rythmeMin || 0.5, rMax = +p.rythmeMax || 1.0, f1c = (v) => String(v).replace(".", ",");
   $("#lgRythme").textContent = f1c(rMin) + " à " + f1c(rMax);
@@ -322,28 +338,50 @@ function drawChart(W, roll) {
 // saisie
 const fe = $("#formEntry");
 fe.elements.date.value = new Date().toISOString().slice(0, 10);
+// brouillon de la saisie du jour : gardé au fil de la frappe, restauré à la réouverture
+const DRAFT = "kw-brouillon-saisie";
+try { const dr = JSON.parse(localStorage.getItem(DRAFT) || "null"); if (dr) for (const k in dr) if (fe.elements[k] && dr[k]) fe.elements[k].value = dr[k]; } catch (e) {}
+fe.addEventListener("input", () => {
+  const dr = {}; for (const k of ["date", "poids", "taille", "pas", "note"]) dr[k] = fe.elements[k].value;
+  try { localStorage.setItem(DRAFT, JSON.stringify(dr)); } catch (e) {}
+});
 fe.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const f = fe.elements;
   const e = { date: f.date.value, poids: num(f.poids.value), taille: num(f.taille.value), pas: num(f.pas.value), note: f.note.value.trim() };
-  if (!e.date) return;
+  if (!e.date) { toast("Date manquante.", false); return; }
+  for (const k of ["poids", "taille", "pas"]) if (f[k].value.trim() && e[k] == null) { toast(`Valeur non comprise pour « ${k} » : ${f[k].value}`, false); return; }
+  if (e.poids == null && e.taille == null && e.pas == null && !e.note) { toast("Rien à enregistrer : remplis au moins une case.", false); return; }
   const ex = data.entrees.find(x => x.date === e.date);
   if (ex) { for (const k of ["poids", "taille", "pas"]) if (e[k] != null) ex[k] = e[k]; if (e.note) ex.note = e.note; }
   else data.entrees.push(e);
   for (const k of ["poids", "taille", "pas", "note"]) f[k].value = "";
-  save();
+  localStorage.removeItem(DRAFT);
+  save("Saisie du " + fmtD(e.date) + " enregistrée ✓");
 });
 $("#tblEntries").addEventListener("click", (ev) => {
   const b = ev.target.closest("button.del"); if (!b) return;
   data.entrees = data.entrees.filter(e => e.date !== b.dataset.date); save();
 });
+// profil : chaque case est enregistrée dès qu'on la quitte, même sans appuyer sur le bouton
+function readProfile(f) {
+  const np = {};
+  for (const k of PROFIL_KEYS) np[k] = k === "debut" ? (f.debut.value || null) : num(f[k].value);
+  for (const k of ["rythmeMin", "rythmeMax", "pasCible"]) if (np[k] == null) np[k] = DEFAULT.profil[k];
+  return np;
+}
+$("#formProfile").addEventListener("change", (ev) => {
+  const wasOk = profilOk();
+  data.profil = readProfile(ev.currentTarget.elements);
+  if (!persist()) return;
+  if (profilOk() !== wasOk || wasOk) render();
+  toast("Enregistré ✓");
+});
 $("#formProfile").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const f = ev.target.elements;
-  const np = {};
-  for (const k of PROFIL_KEYS) np[k] = k === "debut" ? (f.debut.value || null) : num(f[k].value);
-  data.profil = Object.assign({}, DEFAULT.profil, Object.fromEntries(Object.entries(np).filter(([k, v]) => v !== null || !["rythmeMin", "rythmeMax", "pasCible"].includes(k))));
-  if (!profilOk()) { alertMsg("warn", "Profil incomplet : taille, date de départ, poids de départ et objectif sont obligatoires."); return; }
+  data.profil = readProfile(f);
+  if (!profilOk()) { persist(); toast("Profil enregistré mais incomplet : taille, date de départ, poids de départ et objectif sont obligatoires.", false); return; }
   // première pesée = poids de départ
   if (!data.entrees.some(e => e.date === data.profil.debut))
     data.entrees.push({ date: data.profil.debut, poids: data.profil.poidsDepart, taille: null, pas: null, note: "Départ" });
@@ -367,15 +405,17 @@ $("#fileImport").addEventListener("change", async (ev) => {
   try {
     const d = JSON.parse(await file.text());
     if (!d.profil || !Array.isArray(d.entrees)) throw new Error("format");
-    data = d; normalize(); save();
+    data = d; normalize(); save(null);
     alertMsg("ok", `Import réussi : ${d.entrees.length} saisies.`);
   } catch (e) {
     alertMsg("warn", "Fichier non reconnu, rien n'a été importé.");
   }
   ev.target.value = "";
 });
-window.addEventListener("resize", () => render());
+// le clavier Android déclenche "resize" : on ne redessine que la courbe, jamais les formulaires
+let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(() => { if (profilOk()) drawChart(sorted().filter(e => e.poids != null), rolling(sorted().filter(e => e.poids != null))); }, 200); });
 render();
+fillProfile();
 
 // --- bandeau d'installation ---
 (function () {
@@ -414,17 +454,18 @@ render();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.3.1";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   const bar = $("#updateBar");
-  let reloading = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloading) { reloading = true; location.reload(); } });
+  let reloading = false, wantUpdate = false;
+  // recharge seulement si l'utilisateur a demandé la mise à jour (sinon la 1re installation rechargeait la page en pleine saisie)
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (wantUpdate && !reloading) { reloading = true; location.reload(); } });
   navigator.serviceWorker.register("sw.js").then((reg) => {
-    const offer = (w) => { bar.hidden = false; $("#btnUpdate").onclick = () => w.postMessage("skipWaiting"); };
+    const offer = (w) => { bar.hidden = false; $("#btnUpdate").onclick = () => { wantUpdate = true; w.postMessage("skipWaiting"); }; };
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
     reg.addEventListener("updatefound", () => {
       const w = reg.installing;
