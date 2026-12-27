@@ -288,7 +288,8 @@
         <label class="f">Pose<select name="pose"><option>Face</option><option>Profil</option><option>Dos</option></select></label>
         <label class="btn" style="text-align:center">📷 Prendre / choisir<input type="file" name="fichier" accept="image/*" capture="environment" hidden></label>
       </form>
-      <p class="muted">Une par mois, même pose, même endroit, même lumière, même tenue. Les photos restent sur ce téléphone seulement : elles ne partent ni dans l'export .json, ni sur le NAS, ni sur internet. Pas de sauvegarde automatique : utilise « Télécharger toutes les photos » pour en garder une copie.</p>
+      <p class="muted">Une par mois, même pose, même endroit, même lumière, même tenue. Les photos ne partent ni dans l'export .json, ni sur internet.</p>
+      <p class="muted" id="photosCopie">Elles restent sur ce téléphone seulement : utilise « Télécharger toutes les photos » pour en garder une copie.</p>
       <div class="row" style="margin-top:8px"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Comparer<select id="cmpA" style="width:auto"></select> et <select id="cmpB" style="width:auto"></select></label></div>
       <div id="cmpPhotos" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"></div>
       <div id="galerie" style="margin-top:10px"></div>
@@ -1379,7 +1380,7 @@ function imprimer(html) {
   document.body.classList.add("printing");
   const fin = () => { document.body.classList.remove("printing"); window.removeEventListener("afterprint", fin); };
   window.addEventListener("afterprint", fin);
-  setTimeout(() => { window.print(); setTimeout(fin, 1000); }, 50);
+  setTimeout(async () => { await window.print(); setTimeout(fin, 1000); }, 50); // promesse dans l'appli Android
 }
 $("#btnPrintCourses").addEventListener("click", () => {
   if (!data.menu) return;
@@ -1470,7 +1471,7 @@ fph.elements.fichier.addEventListener("change", async (ev) => {
 $("#cmpA").addEventListener("change", renderPhotos); $("#cmpB").addEventListener("change", renderPhotos);
 $("#galerie").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-suppr-ph]"); if (!b) return;
-  if (!confirm("Supprimer définitivement cette photo ?")) return;
+  if (!confirm("Supprimer définitivement cette photo, y compris sa copie sur le NAS ?")) return;
   await KW_PHOTOS.supprimer(b.dataset.supprPh); renderPhotos(); toast("Photo supprimée");
 });
 $("#btnPhotosDl").addEventListener("click", async () => {
@@ -1695,7 +1696,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.2.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;

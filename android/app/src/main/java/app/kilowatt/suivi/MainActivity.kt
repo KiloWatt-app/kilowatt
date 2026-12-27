@@ -11,7 +11,15 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintManager
+import android.provider.DocumentsContract
 import android.speech.RecognizerIntent
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -43,7 +51,9 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -70,7 +80,7 @@ class MainActivity : ComponentActivity() {
     private var affichagePerdu = false
 
     private var choixFichier: ValueCallback<Array<Uri>>? = null
-    private var aEnregistrer: Pair<String, (JSONObject) -> Unit>? = null
+    private var aEnregistrer: Pair<ByteArray, (JSONObject) -> Unit>? = null
     private var retourAutorisation: ((JSONObject) -> Unit)? = null
 
     private val ouvrirFichier = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -78,13 +88,13 @@ class MainActivity : ComponentActivity() {
         choixFichier = null
     }
 
-    private val creerFichier = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val (texte, repondre) = aEnregistrer ?: return@registerForActivityResult
+    private val creerFichier = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val (octets, repondre) = aEnregistrer ?: return@registerForActivityResult
         aEnregistrer = null
         if (uri == null) return@registerForActivityResult repondre(erreur("annule"))
         repondre(
             try {
-                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(texte.toByteArray()) }
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(octets) }
                 JSONObject().put("ok", true)
             } catch (e: Exception) {
                 erreur(e.message ?: "écriture impossible")
@@ -250,6 +260,19 @@ class MainActivity : ComponentActivity() {
                         val attendu = if (m.isNull("empreinte")) null else m.getString("empreinte")
                         synchro.ecrire(m.getString("contenu"), attendu, m.getString("jour"))
                     })
+                    "nasPhotos" -> repondre(nas { put("noms", JSONArray(synchro.photos())) })
+                    "nasPhotoLire" -> repondre(nas {
+                        val o = synchro.lirePhoto(m.getString("nom")) ?: throw ErreurNas("Photo absente du NAS")
+                        put("contenu", Base64.encodeToString(o, Base64.NO_WRAP))
+                    })
+                    "nasPhotoEcrire" -> repondre(nas { synchro.ecrirePhoto(m.getString("nom"), Base64.decode(m.getString("contenu"), Base64.DEFAULT)) })
+                    "nasPhotoSupprimer" -> repondre(nas { synchro.supprimerPhoto(m.getString("nom")) })
+                    "imprimer" -> imprimer(m.optString("titre", "KiloWatt"), repondre)
+                    "choisirDossier" -> {
+                        retourDossier = repondre
+                        choisirDossier.launch(null)
+                    }
+                    "enregistrerDans" -> repondre(enregistrerDans(m))
                     "telephone" -> repondre(telephone())
                     "resume" -> {
                         Resume.ecrire(this@MainActivity, m.getJSONObject("resume"))
@@ -275,7 +298,8 @@ class MainActivity : ComponentActivity() {
                         dictee.launch(intentDictee)
                     }
                     "exporter" -> {
-                        aEnregistrer = m.getString("contenu") to repondre
+                        val base64 = m.optString("base64")
+                        aEnregistrer = (if (base64.isEmpty()) m.getString("contenu").toByteArray() else Base64.decode(base64, Base64.DEFAULT)) to repondre
                         creerFichier.launch(m.getString("nom"))
                     }
                     else -> repondre(erreur("action inconnue"))
@@ -286,6 +310,46 @@ class MainActivity : ComponentActivity() {
                 repondre(erreur(e.message ?: e.javaClass.simpleName))
             }
         }
+    }
+
+    // copie des photos dans un dossier choisi par l'utilisateur
+    private var dossierChoisi: Uri? = null
+    private var retourDossier: ((JSONObject) -> Unit)? = null
+    private val choisirDossier = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        dossierChoisi = uri
+        retourDossier?.invoke(if (uri == null) erreur("annule") else JSONObject().put("ok", true))
+        retourDossier = null
+    }
+
+    private suspend fun enregistrerDans(m: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val arbre = dossierChoisi ?: return@withContext erreur("aucun dossier choisi")
+        val parent = DocumentsContract.buildDocumentUriUsingTree(arbre, DocumentsContract.getTreeDocumentId(arbre))
+        val uri = DocumentsContract.createDocument(contentResolver, parent, m.getString("type"), m.getString("nom"))
+            ?: return@withContext erreur("dossier refusé par Android")
+        contentResolver.openOutputStream(uri, "w")!!.use { it.write(Base64.decode(m.getString("base64"), Base64.DEFAULT)) }
+        JSONObject().put("ok", true)
+    }
+
+    /** window.print() n'existe pas dans une WebView : passe par l'impression Android (imprimante ou PDF). */
+    private fun imprimer(titre: String, repondre: (JSONObject) -> Unit) {
+        val page = web.createPrintDocumentAdapter(titre)
+        val suivi = object : PrintDocumentAdapter() {
+            override fun onStart() = page.onStart()
+            override fun onLayout(
+                avant: PrintAttributes?, apres: PrintAttributes?, annulation: CancellationSignal?,
+                retour: LayoutResultCallback?, extras: Bundle?
+            ) = page.onLayout(avant, apres, annulation, retour, extras)
+
+            override fun onWrite(
+                pages: Array<out PageRange>?, sortie: ParcelFileDescriptor?, annulation: CancellationSignal?, retour: WriteResultCallback?
+            ) = page.onWrite(pages, sortie, annulation, retour)
+
+            override fun onFinish() {
+                page.onFinish()
+                repondre(JSONObject().put("ok", true))
+            }
+        }
+        getSystemService(PrintManager::class.java).print(titre, suivi, PrintAttributes.Builder().build())
     }
 
     private suspend fun nas(action: suspend JSONObject.() -> Unit): JSONObject = try {

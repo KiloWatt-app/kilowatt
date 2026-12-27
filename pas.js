@@ -7,7 +7,7 @@
   if (!pont) return;
 
   // dernière version de l'appli Android publiée : à incrémenter avec versionCode (android/app/build.gradle.kts)
-  const APK_VERSION = 2;
+  const APK_VERSION = 3;
   const APK_ADRESSE = "https://github.com/KiloWatt-app/kilowatt/raw/main/telechargement/KiloWatt.apk";
 
   // --- échanges avec l'appli ---
@@ -159,6 +159,7 @@
       document.querySelector('.tab[data-tab="profil"]').append(s);
       return s;
     },
+    version: () => etat?.version ?? 0,
     pasDuJour: () => jours.find((x) => x.date === iso())?.pas ?? null,
     quandPas: null
   };
