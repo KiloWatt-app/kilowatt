@@ -133,6 +133,74 @@ if (typeof module !== "undefined") module.exports = KW_FUSION;
     enCours = false;
     await lireEtat();
     if (encore) { encore = false; synchroniser(false); }
+    else synchroniserPhotos(); // après les données : les suppressions faites ailleurs sont alors connues
+  }
+
+  // ---------- photos avant/après ----------
+  // Une photo ne change jamais : on envoie celles qui manquent au NAS, on reprend celles qui manquent ici.
+  // Seule une suppression demandée par l'utilisateur (data.photosSupprimees) efface, jamais une simple absence.
+  const photosPrises = () => etat && etat.ok && etat.configure && window.KW_NATIF.version() >= 3;
+  let photosEnCours = false, photosEncore = false;
+  const { ajouter: ajouterPhoto, supprimer: supprimerPhoto } = KW_PHOTOS;
+  KW_PHOTOS.ajouter = async (p) => { const r = await ajouterPhoto(p); synchroniserPhotos(); return r; };
+  KW_PHOTOS.supprimer = async (id) => {
+    const r = await supprimerPhoto(id);
+    if (!Array.isArray(data.photosSupprimees)) data.photosSupprimees = [];
+    if (!data.photosSupprimees.some((s) => s.id === id)) data.photosSupprimees.push({ id });
+    window.persist(); synchroniserPhotos();
+    return r;
+  };
+
+  const nomPhoto = (p) => `${p.date}_${String(p.pose || "").replace(/[^\p{L}\p{N} -]/gu, "").slice(0, 40)}_${p.id}.jpg`;
+  const lireNom = (nom) => { const m = /^(\d{4}-\d{2}-\d{2})_([^_]*)_(.+)\.jpg$/.exec(nom); return m && { nom, date: m[1], pose: m[2], id: m[3] }; };
+  const enBase64 = (blob) => new Promise((ok, ko) => {
+    const l = new FileReader();
+    l.onload = () => ok(l.result.slice(l.result.indexOf(",") + 1)); l.onerror = () => ko(l.error);
+    l.readAsDataURL(blob);
+  });
+  async function depuisBase64(texte) {
+    const blob = new Blob([Uint8Array.from(atob(texte), (c) => c.charCodeAt(0))], { type: "image/jpeg" });
+    const img = await createImageBitmap(blob); // refuse un fichier abîmé
+    return { blob, w: img.width, h: img.height };
+  }
+  const infoPhotos = (texte) => { const p = document.querySelector("#photosCopie"); if (p) p.textContent = texte; };
+
+  async function synchroniserPhotos() {
+    if (!photosPrises()) return;
+    if (photosEnCours) { photosEncore = true; return; }
+    photosEnCours = true;
+    const faire = async (action, params) => {
+      const r = await appel(action, params);
+      if (!r.ok) throw Object.assign(new Error(r.erreur), { injoignable: r.injoignable });
+      return r;
+    };
+    let recues = 0, abimees = 0;
+    try {
+      const nas = (await faire("nasPhotos")).noms.map(lireNom).filter(Boolean);
+      const effacees = new Set((data.photosSupprimees || []).map((s) => s.id));
+      const ici = await KW_PHOTOS.tout(), idsIci = new Set(ici.map((p) => p.id)), idsNas = new Set(nas.map((p) => p.id));
+      for (const p of nas) {
+        if (effacees.has(p.id)) await faire("nasPhotoSupprimer", { nom: p.nom });
+        else if (!idsIci.has(p.id)) {
+          const { contenu } = await faire("nasPhotoLire", { nom: p.nom });
+          try { await ajouterPhoto({ id: p.id, date: p.date, pose: p.pose, type: "image/jpeg", ...(await depuisBase64(contenu)) }); recues++; }
+          catch (e) { abimees++; }
+        }
+      }
+      for (const p of ici) {
+        if (effacees.has(p.id)) { await supprimerPhoto(p.id); recues++; }
+        else if (!idsNas.has(p.id)) await faire("nasPhotoEcrire", { nom: nomPhoto(p), contenu: await enBase64(p.blob) });
+      }
+      const n = (await KW_PHOTOS.tout()).length;
+      infoPhotos((n ? `Copie sur ton NAS à jour : ${n} photo${n > 1 ? "s" : ""}.` : "Tes photos seront copiées sur ton NAS, chez toi en Wi-Fi.")
+        + (abimees ? ` ${abimees} fichier(s) illisible(s) sur le NAS.` : ""));
+    } catch (e) {
+      infoPhotos(e.injoignable ? "Copie sur ton NAS en attente : elle se fait à l'ouverture de l'appli, chez toi en Wi-Fi."
+        : "Copie des photos sur le NAS interrompue : " + e.message);
+    }
+    photosEnCours = false;
+    if (recues) renderPhotos();
+    if (photosEncore) { photosEncore = false; synchroniserPhotos(); }
   }
 
   // ---------- carte de l'onglet Profil ----------
@@ -145,7 +213,7 @@ if (typeof module !== "undefined") module.exports = KW_FUSION;
     if (!etat || !etat.ok) return;
     const c = [titre("Synchro NAS")];
     if (!etat.configure) {
-      c.push(ligne("Copie tes données sur ton NAS quand tu es chez toi en Wi-Fi. Rien ne passe par internet."));
+      c.push(ligne("Copie tes données sur ton NAS et tes photos quand tu es chez toi en Wi-Fi. Rien ne passe par internet."));
       c.push(rangee(bouton("Régler le NAS", () => appel("nasReglages"))));
     } else {
       c.push(ligne(enCours ? "Synchro en cours…" : etat.dernier ? "Dernière synchro : " + quand(etat.dernier) + "." : "Pas encore synchronisé."));

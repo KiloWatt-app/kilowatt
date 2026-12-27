@@ -50,6 +50,10 @@ class Nas(private val r: ReglagesNas, private val reseau: SocketFactory? = null,
         const val TEMPORAIRE = "kilowatt.json.tmp"
         const val SAUVEGARDES = "sauvegardes"
         const val JOURS_GARDES = 30
+        const val PHOTOS = "photos"
+
+        // date_pose_identifiant.jpg : tout ce qu'il faut pour reprendre la photo sur un téléphone neuf
+        private val NOM_PHOTO = Regex("""\d{4}-\d{2}-\d{2}_[\p{L}\p{N} -]{0,40}_[A-Za-z0-9-]{1,64}\.jpg""")
         private val NOM_SAUVEGARDE = Regex("""kilowatt-\d{4}-\d{2}-\d{2}\.json""")
     }
 
@@ -66,10 +70,33 @@ class Nas(private val r: ReglagesNas, private val reseau: SocketFactory? = null,
         if (actuel == contenu) return@ouvrir
         if (actuel != null) partage.sauvegarder(actuel, jour)
         partage.ecrireTexte(chemin(TEMPORAIRE), contenu)
-        partage.openFile(
-            chemin(TEMPORAIRE), EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_READ), null,
-            SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null
-        ).use { it.rename(chemin(FICHIER), true) }
+        partage.renommer(chemin(TEMPORAIRE), chemin(FICHIER))
+    }
+
+    /** Photos complètes présentes sur le NAS. */
+    fun photos(): List<String> = ouvrir { p ->
+        if (!p.folderExists(chemin(PHOTOS))) emptyList()
+        else p.list(chemin(PHOTOS)).filter { it.endOfFile > 0 }.map { it.fileName }.filter { NOM_PHOTO.matches(it) }
+    }
+
+    fun lirePhoto(nom: String): ByteArray? = ouvrir { it.lireOctets(cheminPhoto(nom)) }
+
+    /** Écrit la photo si elle manque ; une photo ne change jamais, donc rien n'est remplacé. */
+    fun ecrirePhoto(nom: String, contenu: ByteArray) = ouvrir { p ->
+        val cible = cheminPhoto(nom)
+        if (p.fileExists(cible)) return@ouvrir
+        if (!p.folderExists(chemin(PHOTOS))) p.mkdir(chemin(PHOTOS))
+        p.ecrireOctets("$cible.tmp", contenu)
+        p.renommer("$cible.tmp", cible)
+    }
+
+    fun supprimerPhoto(nom: String) = ouvrir { p ->
+        if (p.fileExists(cheminPhoto(nom))) p.rm(cheminPhoto(nom))
+    }
+
+    private fun cheminPhoto(nom: String): String {
+        if (!NOM_PHOTO.matches(nom)) throw ErreurNas("Nom de photo refusé")
+        return chemin(PHOTOS) + "\\" + nom
     }
 
     /** Vérifie l'accès en lecture et en écriture, crée le dossier au besoin ; renvoie l'identifiant du NAS. */
@@ -106,21 +133,29 @@ class Nas(private val r: ReglagesNas, private val reseau: SocketFactory? = null,
             .drop(JOURS_GARDES).forEach { rm("$dossier\\$it") }
     }
 
-    private fun DiskShare.lireTexte(chemin: String): String? {
+    private fun DiskShare.renommer(de: String, vers: String) = openFile(
+        de, EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_READ), null,
+        SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null
+    ).use { it.rename(vers, true) }
+
+    private fun DiskShare.lireTexte(chemin: String) = lireOctets(chemin)?.toString(Charsets.UTF_8)
+    private fun DiskShare.ecrireTexte(chemin: String, texte: String) = ecrireOctets(chemin, texte.toByteArray())
+
+    private fun DiskShare.lireOctets(chemin: String): ByteArray? {
         if (!fileExists(chemin)) return null
         return openFile(
             chemin, EnumSet.of(AccessMask.GENERIC_READ), null,
             EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ), SMB2CreateDisposition.FILE_OPEN, null
-        ).use { f -> f.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
+        ).use { f -> f.inputStream.use { it.readBytes() } }
     }
 
-    private fun DiskShare.ecrireTexte(chemin: String, texte: String) {
+    private fun DiskShare.ecrireOctets(chemin: String, octets: ByteArray) {
         openFile(
             chemin, EnumSet.of(AccessMask.GENERIC_WRITE), EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
             EnumSet.noneOf(SMB2ShareAccess::class.java), SMB2CreateDisposition.FILE_OVERWRITE_IF,
             EnumSet.of(SMB2CreateOptions.FILE_WRITE_THROUGH)
         ).use { f ->
-            f.outputStream.use { it.write(texte.toByteArray()) }
+            f.outputStream.use { it.write(octets) }
             f.flush()
         }
     }

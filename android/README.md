@@ -34,6 +34,7 @@ export KILOWATT_SIGNATURE=/chemin/prive/signature.properties
 Partage SMB 2/3 signé, chiffré si le NAS le permet, sur le réseau local seulement. Réglages saisis dans l'appli et chiffrés par Android Keystore : rien dans ce dépôt.
 
 - `kilowatt.json` : données ; `sauvegardes/` : une copie par jour, 30 gardées.
+- `photos/` : photos avant/après, nommées `date_pose_identifiant.jpg`. Envoyées et reprises à l'ouverture de l'appli seulement. Seule une suppression demandée dans l'appli (`data.photosSupprimees`) efface une photo.
 - Fusion à trois dans `synchro.js` (dernier état commun, téléphone, NAS). Champ modifié des deux côtés : le téléphone l'emporte.
 - Synchro à l'ouverture, au retour dans l'appli et après chaque saisie. Appli fermée : essai environ toutes les heures en Wi-Fi, au bon vouloir d'Android, et jamais si le NAS a changé entre-temps.
 - L'identifiant du NAS est retenu : le mot de passe n'est pas proposé à un autre appareil qui aurait la même adresse.

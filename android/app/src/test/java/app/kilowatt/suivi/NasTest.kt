@@ -53,6 +53,22 @@ class NasTest {
         assertFalse("kilowatt-2026-02-02.json" in s.noms())
     }
 
+    @Test fun `photos, ecriture, liste, lecture et suppression`() {
+        nas().tester()
+        val nom = "2026-12-27_Face_mjq1abcd.jpg"
+        val octets = ByteArray(900_000) { (it * 31).toByte() }
+        assertEquals(emptyList<String>(), nas().photos())
+        assertNull(nas().lirePhoto(nom))
+        nas().ecrirePhoto(nom, octets)
+        nas().ecrirePhoto(nom, byteArrayOf(1)) // déjà là : inchangée
+        assertEquals(listOf(nom), nas().photos())
+        assertArrayEquals(octets, nas().lirePhoto(nom))
+        nas().supprimerPhoto(nom)
+        nas().supprimerPhoto(nom)
+        assertEquals(emptyList<String>(), nas().photos())
+        for (mauvais in listOf("../kilowatt.json", "2026-12-27_a\\b_x.jpg", "x.jpg")) erreur { nas().supprimerPhoto(mauvais) }
+    }
+
     @Test fun `erreurs comprehensibles`() {
         assertTrue(erreur { nas(base.copy(motDePasse = "faux")).tester() }.message!!.contains("mot de passe"))
         assertTrue(erreur { nas(base.copy(partage = "Absent")).tester() }.message!!.contains("introuvable"))

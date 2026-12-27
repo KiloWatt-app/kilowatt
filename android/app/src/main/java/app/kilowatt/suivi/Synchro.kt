@@ -105,6 +105,11 @@ class Synchro(private val context: Context) {
         commun(contenu)
     }
 
+    suspend fun photos() = echange { it.photos() }
+    suspend fun lirePhoto(nom: String) = echange { it.lirePhoto(nom) }
+    suspend fun ecrirePhoto(nom: String, contenu: ByteArray) = echange { it.ecrirePhoto(nom, contenu) }
+    suspend fun supprimerPhoto(nom: String) = echange { it.supprimerPhoto(nom) }
+
     /** Garde les dernières saisies, pour l'envoi en arrière-plan si l'appli est fermée avant la synchro. */
     suspend fun garder(contenu: String) = withContext(Dispatchers.IO) {
         verrou.withLock { if (!base.exists() || base.readText() != contenu) remplacer(attente, contenu) }

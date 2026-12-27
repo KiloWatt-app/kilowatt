@@ -73,6 +73,44 @@
     dictee();
   }
 
+  // ---------- téléchargements et impression, absents d'une WebView ----------
+  const enBase64 = async (blob) => {
+    const o = new Uint8Array(await blob.arrayBuffer()); let s = "";
+    for (let i = 0; i < o.length; i += 32768) s += String.fromCharCode(...o.subarray(i, i + 32768));
+    return btoa(s);
+  };
+  const ancienApk = () => {
+    if (window.KW_NATIF.version() >= 3) return false;
+    toast("Installe d'abord la nouvelle version de l'appli Android (onglet Accueil).", false);
+    return true;
+  };
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest?.("a[download]");
+    if (!a || !a.href.startsWith("blob:")) return;
+    ev.preventDefault();
+    const nom = a.download, lecture = fetch(a.href); // lancé tout de suite : l'adresse peut être révoquée juste après
+    lecture.then((r) => r.blob()).then(async (b) => {
+      if (ancienApk()) return;
+      const r = await appel("exporter", { nom, base64: await enBase64(b) });
+      if (r.ok) toast("Fichier enregistré ✓"); else if (r.erreur !== "annule") toast("Enregistrement impossible : " + r.erreur, false);
+    });
+  }, true);
+  document.querySelector("#btnPhotosDl")?.addEventListener("click", async (ev) => {
+    ev.stopImmediatePropagation();
+    const l = await KW_PHOTOS.tout();
+    if (!l.length) { toast("Aucune photo.", false); return; }
+    if (ancienApk()) return;
+    let r = await appel("choisirDossier"), n = 0;
+    if (!r.ok) return;
+    for (const p of l) {
+      r = await appel("enregistrerDans", { nom: `kilowatt-${p.date}-${p.pose.toLowerCase()}.jpg`, type: "image/jpeg", base64: await enBase64(p.blob) });
+      if (!r.ok) { toast(`Arrêt après ${n} photo(s) : ${r.erreur}`, false); return; }
+      n++;
+    }
+    toast(n + " photo(s) enregistrée(s) ✓");
+  }, true);
+  window.print = async () => { if (!ancienApk()) await appel("imprimer", { titre: "Bilan KiloWatt" }); };
+
   // ---------- dictée du repas ----------
   function dictee() {
     const zone = document.querySelector('#formRepas textarea[name="texte"]');
