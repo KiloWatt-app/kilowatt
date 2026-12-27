@@ -337,9 +337,13 @@
         <label class="f">Rythme cible min (kg/sem)<input type="text" inputmode="decimal" autocomplete="off" name="rythmeMin"></label>
         <label class="f">Rythme cible max (kg/sem)<input type="text" inputmode="decimal" autocomplete="off" name="rythmeMax"></label>
         <label class="f">Palier à signaler (kg)<input type="text" inputmode="decimal" autocomplete="off" name="palier" placeholder="facultatif"></label>
+        <label class="f">Réajuster la cible à (kg)<input type="text" inputmode="decimal" autocomplete="off" name="ajustPoids" placeholder="facultatif"></label>
+        <label class="f">… nouvelle cible (kcal/j)<input type="text" inputmode="numeric" autocomplete="off" name="ajustKcal" placeholder="facultatif"></label>
+        <label class="f">Plancher calories (kcal/j)<input type="text" inputmode="numeric" autocomplete="off" name="kcalMin" placeholder="1500"></label>
         <div><button type="submit">Enregistrer le profil</button></div>
       </form>
-      <p class="muted">Chaque case est enregistrée dès que tu la quittes.</p>
+      <p class="muted">Chaque case est enregistrée dès que tu la quittes. Cible qui s'ajuste : l'appli propose, rien ne change sans ton accord. En cas de plateau : -150 kcal ou +2 000 pas, jamais sous le plancher. Fais valider plancher et paliers par ton médecin.</p>
+      <div id="histoAjust" style="margin-top:8px"></div>
     </section>
     <section class="card">
       <h2>Modules affichés</h2>
@@ -402,7 +406,8 @@ const DEFAULT = {
   version: 2,
   profil: { tailleCm: null, debut: null, poidsDepart: null, objectif: null, pasBase: null,
             rythmeMin: 0.5, rythmeMax: 1.0, pasCible: 10000, palier: null,
-            kcalCible: null, protMin: null, protMax: null },
+            kcalCible: null, protMin: null, protMax: null, ajustPoids: null, ajustKcal: null, kcalMin: null },
+  ajustements: [],  // propositions acceptées : { id, date, type: "plateau-kcal"|"plateau-pas"|"palier", champ, avant, apres, raison }
   entrees: [],      // { date, poids, taille, pas, note, repas: [ ... ] } (+ champs d'autres modules, conservés)
   analyses: [],     // { id, date, nom, valeur, unite, min, max, note }
   aliasAliments: {},// requête normalisée -> code Ciqual choisi par l'utilisateur
@@ -437,7 +442,7 @@ function load() {
   } catch (e) { console.warn(e); }
   return JSON.parse(JSON.stringify(DEFAULT));
 }
-const PROFIL_KEYS = ["tailleCm", "debut", "poidsDepart", "objectif", "pasBase", "rythmeMin", "rythmeMax", "pasCible", "palier", "kcalCible", "protMin", "protMax"];
+const PROFIL_KEYS = ["tailleCm", "debut", "poidsDepart", "objectif", "pasBase", "rythmeMin", "rythmeMax", "pasCible", "palier", "kcalCible", "protMin", "protMax", "ajustPoids", "ajustKcal", "kcalMin"];
 const profilOk = () => { const p = data.profil; return !!(p.tailleCm && p.debut && p.poidsDepart && p.objectif); };
 // complète des données anciennes/importées avec les champs par défaut manquants (les champs inconnus sont gardés)
 function normalize() {
@@ -451,6 +456,7 @@ function normalize() {
   if (!data.produits || typeof data.produits !== "object") data.produits = {};
   if (!Array.isArray(data.seances)) data.seances = [];
   if (!Array.isArray(data.paliers)) data.paliers = [];
+  if (!Array.isArray(data.ajustements)) data.ajustements = [];
   if (!data.modules || typeof data.modules !== "object") data.modules = {};
   for (const m of MESURES_BASE) if (!data.mesures.some(x => x.id === m.id)) data.mesures.push({ id: m.id, nom: m.nom, actif: m.actif, perso: false });
   data.version = Math.max(data.version || 1, DEFAULT.version);
@@ -583,6 +589,55 @@ function bilanHTML(b) {
     <div class="alert ok"><b>Action pour la semaine suivante :</b> ${esc(b.action)}</div>`;
 }
 
+// ---------- cible qui s'ajuste : l'appli propose, l'utilisateur valide ----------
+const PLATEAU = 0.3, MOINS_KCAL = 150, PLUS_PAS = 2000, PLANCHER_DEFAUT = 1500;
+function propositionsAjust(wk, lastAvg) {
+  const p = data.profil, out = [], auj = iso(), report = data.meta.ajustReport || {};
+  const reporte = (t) => report[t] && d2t(auj) - d2t(report[t]) < 7 * DAY;
+  // palier de poids réglé dans le profil : une seule fois par palier
+  if (p.ajustPoids && p.ajustKcal && lastAvg != null && lastAvg <= p.ajustPoids && (+p.kcalCible || Infinity) > p.ajustKcal
+      && !data.ajustements.some(a => a.type === "palier" && a.poids === p.ajustPoids) && !reporte("palier"))
+    out.push({ type: "palier", texte: `Moyenne 7 jours à ${fc(Math.round(lastAvg * 10) / 10)} kg, sous ton palier de ${fc(p.ajustPoids)} kg : ton plan prévoit de passer à ${f0(p.ajustKcal)} kcal/jour${p.kcalCible ? ` (au lieu de ${f0(p.kcalCible)})` : ""}.`,
+      choix: [{ label: `Passer à ${f0(p.ajustKcal)} kcal`, champ: "kcalCible", apres: +p.ajustKcal }] });
+  // plateau : 3 semaines complètes après le dernier ajustement, chacune à moins de 0,3 kg de perte
+  const dernier = data.ajustements[data.ajustements.length - 1]; // tout changement de cible relance 3 semaines d'observation
+  const wMin = dernier ? weekNo(dernier.date) : 0;
+  const w3 = wk.filter(w => w.delta != null && w.w > wMin && w.w < weekNo(auj)).slice(-3);
+  if (w3.length === 3 && w3.every(w => w.delta > -PLATEAU) && !reporte("plateau")) {
+    const choix = [], plancher = +p.kcalMin || PLANCHER_DEFAUT;
+    if (p.kcalCible && p.kcalCible - MOINS_KCAL >= plancher) choix.push({ label: `-${MOINS_KCAL} kcal (→ ${f0(p.kcalCible - MOINS_KCAL)})`, champ: "kcalCible", apres: p.kcalCible - MOINS_KCAL, type: "plateau-kcal" });
+    const pc = Math.max(+p.pasCible || 10000, 0);
+    choix.push({ label: `+${f0(PLUS_PAS)} pas (→ ${f0(pc + PLUS_PAS)})`, champ: "pasCible", apres: pc + PLUS_PAS, type: "plateau-pas" });
+    const pertes = w3.map(w => (w.delta > 0 ? "+" : "") + w.delta.toFixed(2).replace(".", ",")).join(" / ");
+    out.push({ type: "plateau", texte: `Plateau : S${w3[0].w} à S${w3[2].w}, ${pertes} kg par semaine (seuil -${fc(PLATEAU)}). Choisis UNE action.`
+      + (p.kcalCible && p.kcalCible - MOINS_KCAL < plancher ? ` Calories déjà au plancher (${f0(plancher)}) : seuls les pas bougent.` : "") + (!p.kcalCible ? " Pas de cible calorique dans le profil : seuls les pas sont proposés." : ""), choix });
+  }
+  return out;
+}
+function appliquerAjust(type, i) {
+  const wk = weeks(), W = sorted().filter(e => e.poids != null), roll = rolling(W);
+  const x = propositionsAjust(wk, roll.length ? roll[roll.length - 1].v : null).find(y => y.type === type);
+  if (!x || !x.choix[i]) return;
+  const c = x.choix[i], avant = data.profil[c.champ] ?? null;
+  data.profil[c.champ] = c.apres;
+  data.ajustements.push({ id: uid(), date: iso(), type: c.type || type, champ: c.champ, avant, apres: c.apres, raison: x.texte, poids: type === "palier" ? data.profil.ajustPoids : undefined });
+  save(`${c.champ === "kcalCible" ? "Cible calorique" : "Pas visés"} : ${f0(avant)} → ${f0(c.apres)} ✓`);
+}
+function renderHistoAjust() {
+  const h = data.ajustements;
+  $("#histoAjust").innerHTML = h.length ? `<b>Ajustements acceptés</b><table>${h.slice().reverse().map((a, k) => `<tr><td>${fmtDC(a.date)}</td><td>${a.champ === "kcalCible" ? "Calories" : "Pas visés"}</td><td class="n">${f0(a.avant)} → <b>${f0(a.apres)}</b></td><td>${k === 0 ? `<button type="button" class="ghost small" data-ajust-annuler="${esc(a.id)}">Annuler</button>` : ""}</td></tr>`).join("")}</table>` : "";
+}
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("[data-ajust]"), l = ev.target.closest("[data-ajust-plus-tard]"), u = ev.target.closest("[data-ajust-annuler]");
+  if (a) appliquerAjust(a.dataset.ajust, +a.dataset.i);
+  if (l) { data.meta.ajustReport = Object.assign({}, data.meta.ajustReport, { [l.dataset.ajustPlusTard]: iso() }); save("Reporté d'une semaine"); }
+  if (u) {
+    const x = data.ajustements.find(y => y.id === u.dataset.ajustAnnuler); if (!x) return;
+    data.profil[x.champ] = x.avant; data.ajustements = data.ajustements.filter(y => y !== x);
+    save(`Ajustement annulé : retour à ${f0(x.avant)}`);
+  }
+});
+
 // ---------- rendu ----------
 function render() {
   const p = data.profil;
@@ -663,8 +718,8 @@ function render() {
   const al = [];
   const wp = wk.filter(w => w.delta != null);
   const last3 = wp.slice(-3);
-  if (last3.length === 3 && last3.every(w => w.delta > -0.3))
-    al.push(["warn", "Plateau : 3 semaines à moins de 0,3 kg perdus par semaine. Action : -150 kcal/jour OU +2 000 pas/jour (pas les deux)."]);
+  const prop = propositionsAjust(wk, lastAvg);
+  for (const x of prop) al.push(["warn", x.texte, "ajust", x]);
   if (rythme != null && rythme > rMax + 0.3 && W.length > 6)
     al.push(["warn", `Rythme supérieur à ${fc(rMax + 0.3)} kg/sem sur 3 semaines : vérifie que tu manges assez, surtout en protéines.`]);
   if (p.palier && lastAvg != null && lastAvg <= p.palier && p.poidsDepart > p.palier)
@@ -692,7 +747,8 @@ function render() {
   const premier = all[0]?.date;
   if (le ? Date.now() - new Date(le).getTime() > 7 * DAY : premier && d2t(todayIso) - d2t(premier) >= 3 * DAY && all.length >= 3)
     al.push(["warn", le ? `Dernière sauvegarde il y a ${Math.floor((Date.now() - new Date(le).getTime()) / DAY)} jours : exporte tes données.` : "Tu n'as jamais sauvegardé tes données : si tu perds le téléphone, tu perds tout.", "export"]);
-  $("#alerts").innerHTML = al.map(([c, t, act]) => `<div class="alert ${c}">${esc(t)}${act === "export" ? ` <button type="button" class="small" data-export>Exporter maintenant</button>` : ""}</div>`).join("");
+  $("#alerts").innerHTML = al.map(([c, t, act, x]) => `<div class="alert ${c}">${esc(t)}${act === "export" ? ` <button type="button" class="small" data-export>Exporter maintenant</button>` : ""}${act === "ajust" ? `<div class="row" style="margin-top:6px">${x.choix.map((c, i) => `<button type="button" class="small" data-ajust="${esc(x.type)}" data-i="${i}">${esc(c.label)}</button>`).join("")}<button type="button" class="ghost small" data-ajust-plus-tard="${esc(x.type)}">Pas maintenant</button></div>` : ""}</div>`).join("");
+  renderHistoAjust();
   $("#alertsCard").hidden = !al.length;
 
   // bilan : le dimanche, la semaine en cours ; sinon la semaine précédente
@@ -1542,7 +1598,7 @@ function readProfile(f) {
   const np = {};
   for (const k of PROFIL_KEYS) np[k] = k === "debut" ? (f.debut.value || null) : num(f[k].value);
   for (const k of ["rythmeMin", "rythmeMax", "pasCible"]) if (np[k] == null) np[k] = DEFAULT.profil[k];
-  return np;
+  return Object.assign({}, data.profil, np); // garde les champs réglés ailleurs (eauCible…)
 }
 $("#formProfile").addEventListener("change", (ev) => {
   const wasOk = profilOk();
@@ -1639,7 +1695,7 @@ restaurerBrouillon();
 // --- appli installable : hors ligne + mises à jour (seulement si servie en http(s)) ---
 // NOM DE L'APPLI : changer ici + "name"/"short_name" dans manifest.webmanifest
 const APP_NAME = "KiloWatt";
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.1.0";
 document.title = APP_NAME;
 $("#appName").textContent = APP_NAME;
 $("#appVersion").textContent = "v" + APP_VERSION;
